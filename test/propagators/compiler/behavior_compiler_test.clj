@@ -3,7 +3,6 @@
             [clojure.test :refer [deftest is testing]]
             [propagators.infra.cells.cell-protocol :as protocol]
             [propagators.infra.cells.value :as value]
-            [propagators.infra.compile :as compile]
             [propagators.compiler.model.closure-value :as closure-value]
             [propagators.compiler.model.env :as env]
             [propagators.compiler.compiler.basis :as h]
@@ -22,14 +21,9 @@
   [compiled]
   (nb/run-propagators (:net compiled) (:props compiled)))
 
-(def ^:private behavior-base-net
-  (-> net/empty-net
-      (compile/install-and-run (protocol/install-cell-protocol))
-      (compile/install-and-run (protocol/install-behavior-protocol))))
-
 (defn- behavior-net
   []
-  behavior-base-net)
+  (protocol/prefer-direct-standard-protocols net/empty-net))
 
 (defn- strongest
   [n id]
@@ -51,28 +45,13 @@
   (let [id (ids/new-node-id)]
     [id (nb/install-cell n id v (behavior/strongest-value v))]))
 
-(def ^:private behavior-arithmetic-bindings
+(defn- behavior-arithmetic-env
+  []
   (into (vec (h/default-bindings))
         [['be:+ (h/behavior-operator :+ clj/+)]
          ['be:- (h/behavior-operator :- clj/-)]
          ['be:* (h/behavior-operator :* clj/*)]
          ['be:divide (h/behavior-operator :/ clj//)]]))
-
-(defn- behavior-arithmetic-env
-  []
-  behavior-arithmetic-bindings)
-
-(def ^:private closure-history-bindings
-  (filterv (fn [[symbol _operator]]
-             (contains? '#{be:+ be:*} symbol))
-           behavior-arithmetic-bindings))
-
-(defn- closure-history-env
-  [bindings]
-  (into closure-history-bindings
-        (map (fn [[symbol id]]
-               [symbol (env/cell-binding id)]))
-        bindings))
 
 (defn- record-map
   [record]
@@ -353,23 +332,25 @@
           f-id (ids/new-node-id)
           [a-id n1] (behavior-cell (nb/install-cell (behavior-net) f-id)
                                    input)
-          root (live-root n1 (closure-history-env {'f f-id 'a a-id}))
+          root (live-root n1 (env-with {'f f-id 'a a-id}))
           rooted (nb/run-propagators (:net root) (:props root))
-          inc-info (closure-info (:env root) "(be:+ x 1)")
-          double-info (closure-info (:env root) "(be:* x 2)")
-          inc-closure (closure-view 0 #{0} inc-info)
-          double-closure (closure-view 1 #{1} double-info)
+          {n2 :net inc-closure :closure-behavior}
+          (closure-behavior-fixture rooted (:env root)
+                                    "(:: [x] (be:+ x 1))" 0)
+          {n3 :net double-closure :closure-behavior}
+          (closure-behavior-fixture n2 (:env root)
+                                    "(:: [x] (be:* x 2))" 1)
           compiled (behavior-compiler/compile-source
                     "(f a)"
                     (:env root)
-                    {:net rooted})
+                    {:net n3})
           empty-result (run-compiled compiled)
           [inc-tasks n4] (seed-behavior-message empty-result f-id inc-closure)
-          inc-result (core/run-tasks inc-tasks n4)
+          inc-result (nb/run-propagators n4 inc-tasks)
           [double-tasks n5] (seed-behavior-message inc-result
                                                    f-id
                                                    double-closure)
-          double-result (core/run-tasks double-tasks n5)
+          double-result (nb/run-propagators n5 double-tasks)
           closure-content (content double-result f-id)]
       (is (= value/nothing (strongest empty-result (:cell compiled))))
       (is (= 11 (current-value inc-result (:cell compiled))))
@@ -389,19 +370,25 @@
           f-id (ids/new-node-id)
           [a-id n1] (behavior-cell (nb/install-cell (behavior-net) f-id)
                                    input)
-          root (live-root n1 (closure-history-env {'f f-id 'a a-id}))
+          root (live-root n1 (env-with {'f f-id 'a a-id}))
           rooted (nb/run-propagators (:net root) (:props root))
-          inc-info (closure-info (:env root) "(be:+ x 1)")
-          double-info (closure-info (:env root) "(be:* x 2)")
-          inc-closure (closure-view 0 #{0} inc-info)
-          double-closure (closure-view 1 #{1} double-info)
-          [_inc-tasks n2] (seed-behavior-message rooted f-id inc-closure)
-          [_double-tasks n3] (seed-behavior-message n2 f-id double-closure)
+          {n2 :net inc-closure :closure-behavior}
+          (closure-behavior-fixture rooted (:env root)
+                                    "(:: [x] (be:+ x 1))" 0)
+          {n3 :net double-closure :closure-behavior}
+          (closure-behavior-fixture n2 (:env root)
+                                    "(:: [x] (be:* x 2))" 1)
           compiled (behavior-compiler/compile-source
                     "(f a)"
                     (:env root)
                     {:net n3})
-          result-net (run-compiled compiled)]
+          empty-result (run-compiled compiled)
+          [inc-tasks n4] (seed-behavior-message empty-result f-id inc-closure)
+          inc-result (nb/run-propagators n4 inc-tasks)
+          [double-tasks n5] (seed-behavior-message inc-result
+                                                   f-id
+                                                   double-closure)
+          result-net (nb/run-propagators n5 double-tasks)]
       (is (= [{:at 0 :value 11}
               {:at 1 :value 40}]
              (records (content result-net (:cell compiled))))))))
@@ -424,9 +411,9 @@
                     {:net n3})
           empty-result (run-compiled compiled)
           [v1-tasks n4] (seed-behavior-message empty-result f-id v1-closure)
-          v1-result (core/run-tasks v1-tasks n4)
+          v1-result (nb/run-propagators n4 v1-tasks)
           [v2-tasks n5] (seed-behavior-message v1-result f-id v2-closure)
-          v2-result (core/run-tasks v2-tasks n5)
+          v2-result (nb/run-propagators n5 v2-tasks)
           closure-content (content v2-result f-id)]
       (is (= value/nothing (strongest empty-result (:cell compiled))))
       (is (= 1 (current-value v1-result (:cell compiled))))

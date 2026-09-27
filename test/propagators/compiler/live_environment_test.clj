@@ -1,5 +1,6 @@
 (ns propagators.compiler.live-environment-test
-  (:require [clojure.test :refer [deftest is]]
+  (:require [propagators.infra.runner :as runner]
+            [clojure.test :refer [deftest is]]
             [propagators.infra.cells.value :as value]
             [propagators.compiler.model.env :as env]
             [propagators.infra.core :as core]
@@ -42,7 +43,7 @@
         props (into (into (:props child-declaration) lookup-props) value-props)
         before (nb/run-propagators installed props)
         [tasks updated] (core/eval-cells [(message value-id 9)] before)
-        after (core/run-tasks tasks updated)]
+        after (runner/completed-network (runner/run-network tasks updated))]
     (is (value/nothing? (net/network-cell-strongest before value-answer)))
     (is (= 9 (net/network-cell-strongest after value-answer)))))
 

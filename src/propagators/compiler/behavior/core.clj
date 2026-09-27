@@ -18,6 +18,7 @@
             [propagators.infra.ids :as ids]
             [propagators.infra.message :refer [message]]
             [propagators.infra.network :as net]
+            [propagators.infra.network-builder :as nb]
             [propagators.infra.propagator :as prop]))
 
 (def compiler-result-key common/compiler-result-key)
@@ -60,7 +61,7 @@
   [{:keys [net] :as state} role v]
   (let [id (h/node-id state role)
         net' (-> net
-                 (h/ensure-cell id)
+                 (nb/ensure-cell id)
                  (net/assoc-net-cell id (cell/cell v (behavior/strongest-value v))))]
     [(assoc state :net net')
      (env/cell-binding id)]))

@@ -1,5 +1,6 @@
 (ns propagators.compiler.application-runtime-test
-  (:require [clojure.test :refer [deftest is testing]]
+  (:require [propagators.infra.runner :as runner]
+            [clojure.test :refer [deftest is testing]]
             [propagators.infra.cells.value :as value]
             [propagators.compiler.lowering.application :as application]
             [propagators.infra.core :as core]
@@ -55,7 +56,7 @@
   [network id candidate]
   (let [[tasks seeded]
         (core/eval-cell id (message id candidate) network)]
-    (core/run-tasks tasks seeded)))
+    (runner/completed-network (runner/run-network tasks seeded))))
 
 (defn- prop-count
   [network]

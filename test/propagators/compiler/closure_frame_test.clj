@@ -1,5 +1,6 @@
 (ns propagators.compiler.closure-frame-test
-  (:require [clojure.test :refer [deftest is]]
+  (:require [propagators.infra.runner :as runner]
+            [clojure.test :refer [deftest is]]
             [propagators.compiler.compiler.basis :as basis]
             [propagators.compiler.main :as compiler]
             [propagators.compiler.model.env :as env]
@@ -27,7 +28,7 @@
   [network id candidate]
   (let [[tasks seeded]
         (core/eval-cell id (message id candidate) network)]
-    (core/run-tasks tasks seeded)))
+    (runner/completed-network (runner/run-network tasks seeded))))
 
 (defn- live-root
   [network bindings]

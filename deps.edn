@@ -1,7 +1,7 @@
 {:paths ["src"]
  :deps {io.github.Semi-0/lain-infrastructure
         {:git/url "https://github.com/Semi-0/lain-infrastructure.git"
-         :git/sha "4df5523f709289854e44676a91f10a96b68603f5"}}
+         :git/sha "6b031cf71df7a27a71e52c14cf1227904f637a13"}}
  :aliases {:test {:extra-paths ["test"]
                   :main-opts ["-m" "run-tests"]}
            :bench {:extra-paths ["dev/bench"]}}}

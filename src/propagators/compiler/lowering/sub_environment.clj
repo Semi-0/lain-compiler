@@ -9,6 +9,7 @@
             [propagators.infra.ids :as ids]
             [propagators.infra.message :refer [message]]
             [propagators.infra.network :as net]
+            [propagators.infra.network-builder :as nb]
             [propagators.infra.propagator :as prop]))
 
 (def execute-sub-env-props-key :compiler-2/execute-sub-env-props)
@@ -42,7 +43,7 @@
                                   :execute-sub-env
                                   child-env-id
                                   :result-boundary)
-        prepared (reduce h/ensure-cell network [result-id out-id])]
+        prepared (reduce nb/ensure-cell network [result-id out-id])]
     ((prop/construct-propagator
       prop-id
       :compiler-2/execute-sub-env-result
@@ -101,7 +102,7 @@
                                                   out-id
                                                   network))]
     (fn [network]
-      (let [network* (reduce h/ensure-cell network (into inputs outputs))
+      (let [network* (reduce nb/ensure-cell network (into inputs outputs))
             [prop-id n] ((prop/construct-propagator :compiler-2/execute-sub-env
                                                     activate inputs outputs)
                          network*)]

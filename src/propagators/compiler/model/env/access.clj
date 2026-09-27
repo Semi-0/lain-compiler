@@ -9,6 +9,7 @@
             [propagators.infra.network :as net]
             [propagators.infra.network-builder :as nb]
             [propagators.infra.propagator :as prop]
+            [propagators.infra.runner :as runner]
             [propagators.infra.stdlib.prop :as stdlib-prop]))
 
 (defn- p:contains? [sym]
@@ -112,7 +113,8 @@
           [props installed]
           ((p:lexical-access-local-first sym environment-id answer-id)
            (nb/ensure-cell network answer-id))
-          settled (nb/run-propagators installed props)
+          settled (runner/completed-network
+                   (runner/run-network props installed))
           answer (net/network-cell-strongest settled answer-id)]
       (when-not (value/unusable? answer) answer))))
 

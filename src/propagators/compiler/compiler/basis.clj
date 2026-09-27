@@ -35,11 +35,6 @@
 (defn node-id [{:keys [seed path]} role]
   (stable-node-id seed path role))
 
-(defn ensure-cell [network id]
-  (if (contains? (net/net-env network) id)
-    network
-    (nb/install-cell network id)))
-
 (defn strongest-or-nothing
   [network id]
   (if (contains? (net/net-env network) id)
@@ -47,14 +42,14 @@
     value/nothing))
 
 (defn seed-cell [network id v]
-  (nb/seed-cell (ensure-cell network id) id v))
+  (nb/seed-cell (nb/ensure-cell network id) id v))
 
 (defn new-cell
   ([state role] (new-cell state role value/nothing))
   ([{:keys [net] :as state} role v]
    (let [id (node-id state role)]
      [(assoc state :net (if (value/nothing? v)
-                          (ensure-cell net id)
+                          (nb/ensure-cell net id)
                           (seed-cell net id v)))
       (env/cell-binding id)])))
 
@@ -137,7 +132,7 @@
           [installed-prop-ids network']
           (reduce
            (fn [[acc-prop-ids network] [head-id tail-id collection-id]]
-             (let [network (reduce ensure-cell network
+             (let [network (reduce nb/ensure-cell network
                                    [head-id tail-id collection-id])
                    [ids network'] ((obj/p:cons head-id tail-id collection-id)
                                    network)]
@@ -197,6 +192,81 @@
     (fn [_compile* network _context-id arg-ids out-id]
       (list-application-effects network arg-ids out-id))
     :compiler-operands list-compiler-operands}))
+
+(defn- concrete-copy-activation
+  [[source-id] [target-id] network]
+  [(message target-id (net/network-cell-content network source-id))])
+
+(defn- live-accessor-link-effects
+  [network slot-key value-id collection]
+  (vec
+   (mapcat
+    (fn [parent-id]
+      (cond
+        (= parent-id value-id)
+        []
+
+        (not (ids/node-id? parent-id))
+        []
+
+        (not (contains? (net/net-env network) parent-id))
+        []
+
+        :else
+        [(gur/declare-prop
+          (stable-node-id :compiler-2 :live-accessor-link
+                          slot-key parent-id value-id :inbound)
+          [parent-id]
+          [value-id]
+          (prop/concrete-propagator concrete-copy-activation))]))
+    (obj/accessor-parent-ids collection slot-key))))
+
+(defn- live-accessor-activation
+  [slot-key value-id collection-id]
+  (prop/concrete-propagator
+   (fn [_inputs _outputs network]
+     (let [collection
+           (-> network
+               (net/network-cell-strongest collection-id)
+               obj/as-accessor-network)]
+       (cond
+         (value/contradiction? collection)
+         []
+
+         :else
+         {:effects
+          (live-accessor-link-effects network slot-key value-id collection)})))))
+
+(defn- install-live-accessor
+  [network slot-key installer value-id collection-id result-id]
+  (let [[slot-prop with-slot]
+        ((installer value-id collection-id) network)
+        watcher-id
+        (stable-node-id :compiler-2 :live-accessor
+                        slot-key value-id collection-id)
+        [watcher-prop installed]
+        ((prop/construct-propagator
+          watcher-id
+          [:compiler-2/live-accessor slot-key]
+          (live-accessor-activation slot-key value-id collection-id)
+          [collection-id]
+          [])
+         with-slot)]
+    [installed [slot-prop watcher-prop] result-id]))
+
+(defn- accessor-plan
+  [name arg-ids out-id]
+  (let [arguments (vec arg-ids)]
+    (case (count arguments)
+      1 {:value-id out-id
+         :collection-id (first arguments)
+         :result-id out-id}
+      2 {:value-id (first arguments)
+         :collection-id (second arguments)
+         :result-id (second arguments)}
+      (throw
+       (ex-info (str name " expects collection or value+collection")
+                {:arg-ids arguments})))))
 
 (defn- concrete-copy-activation
   [[source-id] [target-id] network]

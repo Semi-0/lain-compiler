@@ -2,22 +2,24 @@
   (:require [propagators.infra.cells.value :as value]
             [propagators.compiler.model.env.binding :as binding]
             [propagators.compiler.model.env.index :as index]
-            [propagators.infra.core :as core]
             [propagators.infra.ids :as ids]
             [propagators.infra.install :as i]
             [propagators.infra.network-builder :as nb]
+            [propagators.infra.network-patch :as patch]
             [propagators.infra.propagator :as prop]))
 
 (defn- declared-prop-ids [effects]
   (->> effects
        (tree-seq sequential? seq)
-       (filter #(= :declare-prop
-                   (or (:network-vm/op %) (:gur.flat/op %) (:op %))))
+       (filter #(= :network/declare-propagator (:op %)))
        (mapv :id)))
 
 (defn- commit [ctx]
-  (let [{:keys [effects] :as result} (i/result ctx)
-        [_ network] (core/eval-activation-result result (:net ctx))]
+  (let [{:keys [effects messages]} (i/result ctx)
+        network (reduce (fn [current declaration]
+                          (second (patch/apply-root-patch declaration current)))
+                        (:net ctx)
+                        (concat effects messages))]
     [(declared-prop-ids effects) network]))
 
 (defn- p:extend-chain [chain-id scope-id out-id]
