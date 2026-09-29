@@ -8,6 +8,7 @@
             [propagators.compiler.model.env :as env]
             [propagators.compiler.compiler.basis :as h]
             [propagators.compiler.compiler.dispatch :as dispatch]
+            [propagators.compiler.compiler.rest-closure :as rest-closure]
             [propagators.compiler.model.operator-value :as operator-value]
             [propagators.compiler.operators.call-graph :as call-graph]
             [propagators.compiler.common.core :as common]
@@ -239,9 +240,9 @@
          (h/add-props [prop-id]))
      prop-id]))
 
-(defn declare-closure
+(defn- declare-fixed-closure
   ([state inputs output body]
-   (declare-closure state nil inputs output body))
+   (declare-fixed-closure state nil inputs output body))
   ([state name inputs output body]
    (let [{closure-output :output closure-body :body}
          (normalize-closure-output (hidden-return-symbol state) output body)
@@ -282,6 +283,8 @@
                       (update :net h/seed-cell closure-id callable))]
      [declared
       closure-binding])))
+
+(def declare-closure (rest-closure/declaration declare-fixed-closure))
 
 (defn- fresh-definition-id
   [state name source-id]
