@@ -5,7 +5,7 @@
             [propagators.infra.ids :as ids]
             [propagators.infra.message :refer [message]]
             [propagators.infra.network :as net]
-            [propagators.infra.network-builder :as nb]
+            [propagators.compiler.lowering.declaration-effects :as nb]
             [propagators.infra.propagator :as prop]))
 
 (defn- projection-net [tag project]

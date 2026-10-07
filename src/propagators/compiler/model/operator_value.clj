@@ -4,7 +4,7 @@
             [propagators.compiler.lowering.application :as application]
             [propagators.infra.datastructures.compound-object :as obj]
             [propagators.infra.gur.flat :as fvm]
-            [propagators.infra.network-builder :as nb]
+            [propagators.compiler.lowering.declaration-effects :as nb]
             [propagators.infra.propagator :as prop]))
 
 (def operator-kind :compiler-2/operator-closure)

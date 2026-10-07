@@ -15,11 +15,11 @@
             [propagators.infra.datastructures.compound-object :as obj]
             [propagators.infra.ids :as ids]
             [propagators.infra.gur :as gur]
-            [propagators.infra.core :as core]
+            [propagators.compiler.lowering.declaration-effects :as core]
             [propagators.infra.message :refer [message]]
             [propagators.infra.network :as net]
             [propagators.infra.propagator :as prop]
-            [propagators.infra.network-builder :as nb]
+            [propagators.compiler.lowering.declaration-effects :as nb]
             [propagators.infra.stdlib.prop :as stdlib-prop]))
 
 (def declaration-link-key :compiler-2/operator-declaration)

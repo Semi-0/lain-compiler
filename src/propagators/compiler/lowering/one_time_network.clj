@@ -8,7 +8,7 @@
             [propagators.infra.gur :as gur]
             [propagators.infra.message :refer [message]]
             [propagators.infra.network :as net]
-            [propagators.infra.network-builder :as nb]
+            [propagators.compiler.lowering.declaration-effects :as nb]
             [propagators.infra.network-patch :as patch]
             [propagators.infra.runner :as runner]))
 

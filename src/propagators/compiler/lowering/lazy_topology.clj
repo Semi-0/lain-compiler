@@ -3,15 +3,14 @@
   (:require [propagators.compiler.compiler.basis :as h]
             [propagators.compiler.compiler.dispatch :as compiler-dispatch]
             [propagators.compiler.model.env :as env]
-            [propagators.compiler.lowering.topology-effects :as topology-effects]
-            [propagators.infra.core :as core]
+            [propagators.compiler.lowering.declaration-effects :as core]
             [propagators.infra.gur :as gur]))
 
 (defn- compile-body-state
   [compile* base-network captured-state body]
   (let [body-state
         (-> captured-state
-            (assoc :net base-network
+            (assoc :net (core/begin base-network)
                    :path (conj (:path captured-state) :body)
                    :props []
                    :applications []))
@@ -26,10 +25,7 @@
                             base-network
                             captured-state
                             body)]
-    (topology-effects/network-diff
-     base-network
-     (:net compiled-state)
-     (:props compiled-state))))
+    (core/result (:net compiled-state))))
 
 (defn install-when-topology-with
   [compile* state condition-id body]

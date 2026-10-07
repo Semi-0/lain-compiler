@@ -8,7 +8,7 @@
             [propagators.compiler.model.operator-value :as operator-value]
             [propagators.compiler.common.cps :as cps]
             [propagators.compiler.common.core :as common]
-            [propagators.infra.network-builder :as nb]))
+            [propagators.compiler.lowering.declaration-effects :as nb]))
 
 (defn- finish
   [k [state binding]]

@@ -4,7 +4,7 @@
             [propagators.compiler.model.rest-parameters :as parameters]
             [propagators.compiler.lowering.rest-application :as rest-application]
             [propagators.infra.network :as net]
-            [propagators.infra.network-builder :as nb]))
+            [propagators.compiler.lowering.declaration-effects :as nb]))
 
 (defn declaration
   [declare-fixed]

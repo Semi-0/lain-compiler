@@ -4,12 +4,11 @@
             [propagators.infra.cells.value :as value]
             [propagators.compiler.compiler.basis :as basis]
             [propagators.compiler.model.operator-value :as operator-value]
-            [propagators.compiler.lowering.topology-effects :as topology]
             [propagators.infra.datastructures.compound-object.network-slot :as network-slot]
             [propagators.infra.graph :as graph]
             [propagators.infra.message :refer [message]]
             [propagators.infra.network :as net]
-            [propagators.infra.network-builder :as nb]
+            [propagators.compiler.lowering.declaration-effects :as nb]
             [propagators.infra.propagator :as prop]))
 
 (defprotocol NetworkSnapshot
@@ -75,7 +74,7 @@
 (defn- install-one
   [{:keys [net props]} installer]
   (let [[prop-id installed] (installer net)]
-    {:net installed
+    {:net (nb/register-props installed [prop-id])
      :props (conj props prop-id)}))
 
 (defn- value-slot
@@ -216,8 +215,8 @@
 
 (defn- observation-effects
   [network out-id build]
-  (let [{compiled :net props :props} (build network)]
-    (topology/network-diff network compiled props)))
+  (let [{compiled :net} (build (nb/begin network))]
+    (nb/result compiled)))
 
 (defn- observed-value
   [network id]

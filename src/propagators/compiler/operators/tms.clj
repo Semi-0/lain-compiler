@@ -9,11 +9,11 @@
             [propagators.infra.datastructures.dependency :as dependency]
             [propagators.infra.datastructures.scope-source :as scope-source]
             [propagators.infra.datastructures.tms.distributed :as tms]
-            [propagators.infra.core :as core]
+            [propagators.compiler.lowering.declaration-effects :as core]
             [propagators.infra.gur :as gur]
             [propagators.infra.message :refer [message]]
             [propagators.infra.network :as net]
-            [propagators.infra.network-builder :as nb]
+            [propagators.compiler.lowering.declaration-effects :as nb]
             [propagators.infra.propagator :as prop]))
 
 (defn- unwrap-compiler-value

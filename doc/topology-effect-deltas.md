@@ -1,5 +1,8 @@
 # Incremental topology lowering
 
+Historical report: the incremental diff adapter below has been removed.
+See [direct declaration effects](declaration-effects.md) for its replacement.
+
 Flat GUR invokes a compiler closure to produce topology in an immutable Net.
 The lowering bridge translates that additive result into declaration effects
 and cell messages. It must not republish unchanged lexical metadata.

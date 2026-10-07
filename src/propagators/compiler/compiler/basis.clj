@@ -20,7 +20,7 @@
             [propagators.infra.layered :as layered]
             [propagators.infra.message :refer [message]]
             [propagators.infra.network :as net]
-            [propagators.infra.network-builder :as nb]
+            [propagators.compiler.lowering.declaration-effects :as nb]
             [propagators.infra.propagator :as prop]
             [propagators.infra.datastructures.behavior.core :as behavior]
             [propagators.infra.datastructures.behavior.arithmetic :as behavior-arithmetic])
@@ -57,7 +57,9 @@
   (update state :path conj segment))
 
 (defn add-props [state prop-ids]
-  (update state :props into prop-ids))
+  (-> state
+      (update :net nb/register-props prop-ids)
+      (update :props into prop-ids)))
 
 (defn installer-operator [installer]
   (fn [network arg-ids out-id]

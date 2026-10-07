@@ -3,7 +3,7 @@
   (:require [propagators.compiler.model.closure-value :as closure-value]
             [propagators.compiler.compiler.basis :as h]
             [propagators.infra.network :as net]
-            [propagators.infra.network-builder :as nb]))
+            [propagators.compiler.lowering.declaration-effects :as nb]))
 
 (defn- output-symbols
   [output]

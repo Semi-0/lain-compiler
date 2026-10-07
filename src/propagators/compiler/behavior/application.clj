@@ -12,15 +12,14 @@
             [propagators.compiler.model.closure-value :as closure-value]
             [propagators.compiler.model.env :as env]
             [propagators.compiler.compiler.basis :as h]
-            [propagators.compiler.lowering.topology-effects :as topology-effects]
-            [propagators.infra.core :as core]
+            [propagators.compiler.lowering.declaration-effects :as core]
             [propagators.infra.datastructures.behavior :as behavior]
             [propagators.infra.datastructures.behavior-algebra :as hist]
             [propagators.infra.datastructures.compound-object :as obj]
             [propagators.infra.ids :as ids]
             [propagators.infra.message :refer [message]]
             [propagators.infra.network :as net]
-            [propagators.infra.network-builder :as nb]
+            [propagators.compiler.lowering.declaration-effects :as nb]
             [propagators.infra.propagator :as prop]
             [propagators.infra.runner :as runner]))
 
@@ -241,7 +240,8 @@
 
 (defn- closure-behavior-messages
   [app-id operator-id args-id out-id network]
-  (let [operator-view (behavior-view-or-nothing network operator-id)
+  (let [network (nb/begin network)
+        operator-view (behavior-view-or-nothing network operator-id)
         closure-info (when-not (value/unusable? operator-view)
                        (behavior-base operator-view))
         arg-object (strongest-or-nothing network args-id)
@@ -268,7 +268,7 @@
             props (into (vec (:props history)) (:props base))]
         (if (value/unusable? body-view)
           []
-          (update (topology-effects/network-diff network final-net props)
+          (update (nb/result (nb/register-props final-net props))
                   :messages
                   conj
                   (message out-id
