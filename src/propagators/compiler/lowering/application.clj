@@ -4,6 +4,7 @@
             [propagators.compiler.model.closure-value :as closure-value]
             [propagators.compiler.model.env :as env]
             [propagators.compiler.lowering.topology-effects :as topology]
+            [propagators.compiler.lowering.returned-outputs :as returned-outputs]
             [propagators.infra.core :as core]
             [propagators.infra.gur :as gur]
             [propagators.infra.ids :as ids]
@@ -21,7 +22,6 @@
 
 (declare primitive-application-effects)
 (declare closure-application-effects)
-(declare constraint-application-effects)
 
 (defprotocol ApplicationTopology
   (application-effects
@@ -35,22 +35,13 @@
      installer declaration gur-context invocation-ids result-id)))
 
 (deftype ClosureApplication
-  [compile* declaration-id lexical-env-id closure-info]
+  [compile* declaration-id lexical-env-id closure-info output-boundary]
   ApplicationTopology
   (application-effects
     [_ gur-context invocation-ids result-id]
     (closure-application-effects
      compile* declaration-id lexical-env-id closure-info
-     gur-context invocation-ids result-id)))
-
-(deftype ConstraintApplication
-  [compile* declaration-id lexical-env-id closure-info]
-  ApplicationTopology
-  (application-effects
-    [_ gur-context invocation-ids result-id]
-    (constraint-application-effects
-     compile* declaration-id lexical-env-id closure-info
-     gur-context invocation-ids result-id)))
+     gur-context invocation-ids result-id output-boundary)))
 
 (defn compiler-callable
   [name declaration-id lexical-env-id application declaration]
@@ -69,18 +60,14 @@
    declaration))
 
 (defn closure-callable
-  [compile* name declaration-id lexical-env-id closure-info]
-  (compiler-callable
-   name declaration-id lexical-env-id
-   (ClosureApplication. compile* declaration-id lexical-env-id closure-info)
-   closure-info))
-
-(defn constraint-callable
-  [compile* name declaration-id lexical-env-id closure-info]
-  (compiler-callable
-   name declaration-id lexical-env-id
-   (ConstraintApplication. compile* declaration-id lexical-env-id closure-info)
-   closure-info))
+  ([compile* name declaration-id lexical-env-id closure-info]
+   (closure-callable compile* name declaration-id lexical-env-id closure-info
+                     returned-outputs/copy-output-boundary))
+  ([compile* name declaration-id lexical-env-id closure-info output-boundary]
+   (compiler-callable
+    name declaration-id lexical-env-id
+    (ClosureApplication. compile* declaration-id lexical-env-id closure-info output-boundary)
+    closure-info)))
 
 (defn compiler-callable?
   [candidate]
@@ -191,10 +178,11 @@
   (fn [source-id target-id]
     (prop/construct-propagator
      (boundary-name application-id direction position)
-     (prop/concrete-propagator
-      (fn [_inputs _outputs network]
-        [(message target-id
-                  (net/network-cell-content network source-id))]))
+     (fn [_inputs _outputs network]
+       (let [content (net/network-cell-content network source-id)]
+         (if (value/unusable? content)
+           []
+           [(message target-id content)])))
      [source-id]
      [target-id])))
 
@@ -482,17 +470,12 @@
 
 (defn closure-application-effects
   [compile* declaration-id lexical-env-id closure-info
-   gur-context invocation-ids result-id]
-  (declare-closure-effects
-   compile* declaration-id lexical-env-id closure-info
-   gur-context invocation-ids result-id :inbound))
-
-(defn constraint-application-effects
-  [compile* declaration-id lexical-env-id closure-info
-   gur-context invocation-ids result-id]
-  (declare-closure-effects
-   compile* declaration-id lexical-env-id closure-info
-   gur-context invocation-ids result-id :bidirectional))
+   gur-context invocation-ids result-id output-boundary]
+  (returned-outputs/register-application-return
+   (declare-closure-effects
+    compile* declaration-id lexical-env-id closure-info
+    gur-context invocation-ids result-id :inbound)
+   gur-context result-id output-boundary))
 
 (defn- primitive-input-topology
   [base application-id argument-ids]

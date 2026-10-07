@@ -928,14 +928,23 @@
     ['<-> (bi-sync-operator)]]))
 
 (defn default-bindings []
-  (operator-bindings primitive-operator))
+  (conj (vec (operator-bindings primitive-operator))
+        ['apply (var-get (requiring-resolve
+                         'propagators.compiler.lowering.linked-application/apply-operator))]))
 
 (defn dependency-bindings []
   (operator-bindings contextual-primitive-operator))
 
-(defn behavior-bindings []
+(defn ^:deprecated behavior-bindings []
   (default-bindings))
 
-(defn behavior-tms-bindings []
+(defn tms-bindings
+  "Primitive and TMS bindings, without deprecated temporal behavior operators."
+  []
+  ((requiring-resolve
+    'propagators.compiler.operators.tms/add-distributed-tms-bindings)
+   (default-bindings)))
+
+(defn ^:deprecated behavior-tms-bindings []
   ((requiring-resolve
     'propagators.compiler.operators.behavior/behavior-tms-bindings)))

@@ -4,7 +4,22 @@
             [propagators.compiler.compiler.basis :as basis]
             [propagators.compiler.model.env :as env]
             [propagators.infra.ids :as ids]
-            [propagators.infra.network :as net]))
+            [propagators.infra.network :as net]
+            [propagators.infra.network-builder :as nb]))
+
+(declare live-environment)
+
+(defn- result-value [compiled]
+  (net/network-cell-strongest
+   (nb/run-propagators (:network compiled) (:installed-propagator-ids compiled))
+   (:result-cell compiled)))
+
+(deftest canonical-reader-forms-use-public-cps-entrypoints
+  (let [[environment options] (live-environment)]
+    (is (= 5 (result-value
+              (api/compile-form '((network (x) (+ x 1)) 4) environment options))))
+    (is (= 42 (result-value
+               (api/compile-program '[(define answer 42) answer] environment options))))))
 
 (defn- live-environment []
   (let [environment-id (ids/new-node-id)
@@ -25,11 +40,11 @@
     (is (= [] (:diagnostics result)))))
 
 (deftest compiler-api-rejects-invalid-input
-  (let [[environment _options] (live-environment)]
-    (testing "nil forms are explicit errors"
-      (is (thrown-with-msg? clojure.lang.ExceptionInfo
-                            #"must not be nil"
-                            (api/compile-form nil environment {}))))
+  (let [[environment options] (live-environment)]
+    (testing "nil is a literal expression returning a cell"
+      (let [compiled (api/compile-form nil environment options)]
+        (is (ids/node-id? (:result-cell compiled)))
+        (is (nil? (result-value compiled)))))
     (testing "non-string source is an explicit error"
       (is (thrown-with-msg? clojure.lang.ExceptionInfo
                             #"must be a string"

@@ -1,5 +1,9 @@
 # Compiler 2 layout
 
+- [Lain syntax](syntax-design.md) defines the canonical functional-network
+  grammar, cell returns, definition receipts, and returned-member ports.
+- [Migration verification](functional-network-migration.md) records owner
+  boundaries, tests, remaining limits, and publication state.
 - [Flat GUR and Compiler Application](flat-gur-compiler-application.md)
   describes same-network application topology, live compound lexical scope,
   named availability, and the extracted port provenance.
@@ -18,7 +22,8 @@
   callback; ordinary operators flow through the same topology declaration.
 - `lowering/` — flat-GUR application, recursive lexical access support, lazy
   topology, and child-environment execution.
-- `operators/` — behavior, TMS, and reducer operator families.
+- `operators/` — TMS and reducer operator families; temporal behavior operators
+  are deprecated and excluded from active session roots.
 
 `main.clj` is the public compiler façade. New compiler entrypoint code should
 depend on `cps-core`; implementation code should depend on the

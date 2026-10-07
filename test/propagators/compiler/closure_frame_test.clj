@@ -37,7 +37,7 @@
                     (into (vec (basis/default-bindings)) bindings)))
 
 (deftest closure-builds-flat-frame-in-active-network
-  (let [compiled (compiler/compile-source "((:: [x] (+ x 1)) 4)")
+  (let [compiled (compiler/compile-source "((network [x] (+ x 1)) 4)")
         result (run-compiled compiled)
         names (net/network-dict-entry result gur/name-bindings-key)
         frames (get names [:gur.flat :frames])]
@@ -48,7 +48,7 @@
   (let [bias-id (ids/new-node-id)
         initial (nb/install-cell net/empty-net bias-id)
         root (live-root initial [['bias (env/cell-binding bias-id)]])
-        compiled (compiler/compile-source "((:: [x] (+ x bias)) 5)"
+        compiled (compiler/compile-source "((network [x] (+ x bias)) 5)"
                                           (:env root)
                                           {:net (:net root)
                                            :environment-props (:props root)})
@@ -66,7 +66,7 @@
         root (live-root initial
                         [['x (env/cell-binding outer-x-id)]
                          ['input (env/cell-binding input-id)]])
-        compiled (compiler/compile-source "((:: [x] (+ x 1)) input)"
+        compiled (compiler/compile-source "((network [x] (+ x 1)) input)"
                                           (:env root)
                                           {:net (:net root)
                                            :environment-props (:props root)})
@@ -78,19 +78,14 @@
 
 (deftest returned-closure-composes-as-produced-operator
   (let [compiled
-        (compiler/compile-source "(((:: [x] (:: [y] (+ x y))) 4) 5)")
+        (compiler/compile-source "(((network [x] (network [y] (+ x y))) 4) 5)")
         result
         (run-compiled compiled)]
     (is (= 9 (strongest result (:cell compiled))))))
 
 (deftest recursive-frame-growth-is-stable
   (let [source
-        "(let-cell [out]
-           (def-net down [a] [out]
-             (when (switch true (<= a 1)) (-> a out))
-             (when (switch true (> a 1)) (down (- a 1) out)))
-           (down 4 out)
-           out)"
+        "(let-cell [out] (define down (network [a out] (when (switch true (<= a 1)) (-> a out)) (-> (when (switch true (> a 1)) (down (- a 1) out)) out) (list out))) (down 4 out) out)"
         compiled (compiler/compile-source source)
         once (run-compiled compiled)
         twice (nb/run-propagators once (:props compiled))]

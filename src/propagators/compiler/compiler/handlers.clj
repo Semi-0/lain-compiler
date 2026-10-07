@@ -17,9 +17,8 @@
 (defn compile-literal
   [_compile-k state expr k]
   (let [candidate (ast/value expr)]
-    (if (fn? (operator-value/operator-compiler-operands candidate))
-      (cps/continue k state candidate)
-      (finish k (h/new-cell state :literal candidate)))))
+    (let [[declared binding] (h/new-cell state :literal candidate)]
+      (finish k (declarations/declare-operator-description declared binding candidate)))))
 
 (defn- compile-accessed-symbol
   [state sym k]
@@ -49,9 +48,8 @@
 (defn- compile-found-symbol
   [state binding-id k]
   (let [candidate (h/strongest-or-nothing (:net state) binding-id)]
-    (if (fn? (operator-value/operator-compiler-operands candidate))
-      (cps/continue k state candidate)
-      (cps/continue k state (env/cell-binding binding-id)))))
+    (finish k (declarations/declare-operator-description
+               state (env/cell-binding binding-id) candidate))))
 
 (defn compile-symbol
   [_compile-k state expr k]
@@ -118,29 +116,20 @@
 (defn compile-def
   [compile-k state expr k]
   (let [body (ast/body expr)
-        name (ast/name expr)]
-    (cond
-      (nil? body)
-      (let [[state' binding] (h/new-cell state [:def name])]
-        (finish k (declarations/define-binding state' name binding)))
-
-      (= :network (ast/type body))
-      (let [[state' binding]
-            (declarations/declare-closure state name
-                                          (ast/inputs body)
-                                          (ast/output body)
-                                          (ast/body body))]
-        (finish k (declarations/define-binding state' name binding)))
-
-      :else
-      (cps/call
-       compile-k (h/child state :body) body
-       (fn [state' body-binding]
-         (finish k (declarations/define-binding state' name body-binding)))))))
-
-(defn compile-def-constraint
-  [compile-k state expr k]
-  (finish k (declarations/declare-constraint compile-k state expr)))
+        name (ast/name expr)
+        path (:path state)]
+    (cps/call
+     compile-k (h/child state :definition-target) (ast/sym name)
+     (fn [target-state target]
+       (let [value-state (h/child (assoc target-state :path path) :definition-value)]
+         (if body
+           (cps/call compile-k value-state body
+                     (fn [compiled source]
+                       (finish k (declarations/declare-definition
+                                  (assoc compiled :path path) name target source))))
+           (let [[declared source] (h/new-cell value-state :unfilled)]
+             (finish k (declarations/declare-definition
+                        (assoc declared :path path) name target source)))))))))
 
 (defn compile-operator
   [compile-k state expression continuation]
@@ -171,7 +160,8 @@
   [compile-k continuation state operator-binding
    operand-forms fallback-result-id]
   (let [compiler-operands
-        (operator-value/operator-compiler-operands operator-binding)
+        (operator-value/operator-compiler-operands
+         (declarations/known-operator-declaration state operator-binding))
         application-context
         (select-keys state
                      [:context-id
@@ -196,3 +186,8 @@
        (dispatch-application
         compile-k k application-state operator-binding
         (ast/args expr) fallback-result-id)))))
+
+(defn continue-with-cell [continuation state binding]
+  (if (env/binding-id binding)
+    (cps/continue continuation state binding)
+    (throw (ex-info "Compiler handler did not return a cell" {:binding binding}))))

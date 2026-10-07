@@ -20,10 +20,13 @@
 
 (defn compile-form
   [form environment options]
-  (if (nil? form)
-    (throw (ex-info "compiler form must not be nil" {:form form}))
-    (compiler-result
-     (compiler/compile-expr form environment (require-options options)))))
+  (compiler-result
+   (compiler/compile-form form environment (require-options options))))
+
+(defn compile-program
+  [forms environment options]
+  (compiler-result
+   (compiler/compile-program forms environment (require-options options))))
 
 (defn compile-source
   [source environment options]

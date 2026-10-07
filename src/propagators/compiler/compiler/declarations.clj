@@ -14,8 +14,83 @@
             [propagators.compiler.common.core :as common]
             [propagators.infra.datastructures.compound-object :as obj]
             [propagators.infra.ids :as ids]
+            [propagators.infra.gur :as gur]
+            [propagators.infra.core :as core]
+            [propagators.infra.message :refer [message]]
+            [propagators.infra.network :as net]
+            [propagators.infra.propagator :as prop]
             [propagators.infra.network-builder :as nb]
             [propagators.infra.stdlib.prop :as stdlib-prop]))
+
+(def declaration-link-key :compiler-2/operator-declaration)
+
+(defn declare-operator-description
+  "Retain the known compile-time declaration beside its callable cell.
+   The projection remains visible in the graph; runtime application uses the cell."
+  [state binding candidate]
+  (if (operator-value/operator-closure? candidate)
+    (let [id (env/binding-id binding)
+          declaration-id (h/stable-node-id declaration-link-key id)
+          declaration (operator-value/operator-declaration candidate)
+          prepared (-> (:net state)
+                       (nb/ensure-cell declaration-id)
+                       (nb/seed-cell declaration-id declaration))
+          [prop-id network]
+          (((prop/concrete-primitive-propagator
+             [:compiler-2/operator-declaration id]
+             operator-value/operator-declaration)
+            id declaration-id) prepared)
+          [_ named]
+          (core/eval-activation-result
+           (gur/bind-name declaration-link-key id declaration-id) network)]
+      [(-> state (assoc :net named) (h/add-props [prop-id]))
+       (assoc binding declaration-link-key declaration-id)])
+    [state binding]))
+
+(defn known-operator-declaration [state binding]
+  (if-let [id (or (get binding declaration-link-key)
+                  (get-in (net/network-dict-entry (:net state) gur/name-bindings-key)
+                          [declaration-link-key (env/binding-id binding)]))]
+    (net/network-cell-strongest (:net state) id)
+    nil))
+
+(defn declare-definition-receipt [state source target]
+  (let [id (h/node-id state :definition-receipt)]
+    (h/new-cell state :definition-receipt
+                {:declaration/kind :binding :declaration/id id
+                 :binding/source (env/binding-id source)
+                 :binding/target (env/binding-id target)})))
+
+(defn declare-definition
+  [state name target source]
+  (let [source-id (env/binding-id source)
+        target-id (env/binding-id target)
+        receipt-id (h/node-id state :definition-receipt)
+        effects [(gur/declare-cell receipt-id)
+                 (gur/declare-prop
+                  (gur/stable-node-id [:compiler-2/definition receipt-id source-id target-id])
+                  [:compiler-2/definition receipt-id]
+                  [source-id] [target-id]
+                  (fn [_ _ network]
+                    (let [content (net/network-cell-content network source-id)]
+                      (if (value/unusable? content)
+                        []
+                        [(message target-id content)]))))]
+        result {:effects effects
+                :messages [(message receipt-id
+                                    {:declaration/kind :binding
+                                     :declaration/id receipt-id
+                                     :binding/source source-id
+                                     :binding/target target-id})]}
+        [_ network] (core/eval-activation-result result (:net state))
+        network (env/consume-reserved-binding network (:env state) name target-id (:seed state))
+        declared (-> state (assoc :net network) (h/add-props [(-> effects second :id)]))
+        description (known-operator-declaration state source)
+        [declared _]
+        (if description
+          (declare-operator-description declared target description)
+          [declared target])]
+    [declared (env/cell-binding receipt-id)]))
 
 (defn- application-operator-label
   [operator-ast]
@@ -76,7 +151,9 @@
   (if-let [operator-id (env/binding-id operator-binding)]
     {:state state
      :operator-id operator-id
-     :result-id fallback-result-id}
+     :result-id (if-let [declaration (known-operator-declaration state operator-binding)]
+                  (h/output-id declaration argument-ids fallback-result-id)
+                  fallback-result-id)}
     (if (or (operator-value/operator-closure? operator-binding)
             (fn? operator-binding))
       (let [[prepared operator-cell]
@@ -276,6 +353,9 @@
                    declaration-id
                    (:env state')
                    closure-object)
+         callable (assoc callable
+                         :compiler-2/input-description (vec inputs)
+                         :compiler-2/output-interface :body-return)
          closure-binding (env/cell-binding closure-id)
          declared (-> state'
                       (update :net h/seed-cell declaration-id closure-object)
@@ -285,65 +365,6 @@
       closure-binding])))
 
 (def declare-closure (rest-closure/declaration declare-fixed-closure))
-
-(defn- fresh-definition-id
-  [state name source-id]
-  (h/stable-node-id :compiler-2 :definition (:env state) name source-id))
-
-(defn- definition-target-id
-  [state name source-id]
-  (or (env/reserved-binding-id (:net state) (:env state) name (:seed state))
-      (when (:reuse-existing-bindings? state)
-        (env/local-binding-id (:net state) (:env state) name))
-      (fresh-definition-id state name source-id)))
-
-(defn- copy-binding-value
-  [state source-id target-id]
-  (if (= source-id target-id)
-    state
-    (let [[prop-id network] ((stdlib-prop/id source-id target-id) (:net state))]
-      (-> state
-          (assoc :net network)
-          (h/add-props [prop-id])))))
-
-(defn define-binding
-  [state name binding]
-  (let [source-id (env/binding-id binding)]
-    (when-not source-id
-      (throw (ex-info "definition must declare an addressed binding"
-                      {:name name :binding binding})))
-    (let [reserved-id (env/reserved-binding-id (:net state) (:env state) name
-                                                (:seed state))
-          reused-id (when (:reuse-existing-bindings? state)
-                      (env/local-binding-id (:net state) (:env state) name))
-          target-id (definition-target-id state name source-id)
-          target-binding (if (env/compound-binding? binding)
-                           (env/compound-binding target-id)
-                           (env/cell-binding target-id))
-          state' (-> state
-                     (update :net nb/ensure-cell target-id)
-                     (copy-binding-value source-id target-id))
-          declared (if (or reserved-id reused-id)
-                     state'
-                     (declare-fixed-local state' name target-id))
-          consumed (update declared :net
-                           env/consume-reserved-binding
-                           (:env state) name target-id (:seed state))]
-      [consumed target-binding])))
-
-(defn- define-operator-binding
-  [state name operator result-binding]
-  (let [source-id (env/binding-id result-binding)
-        reserved-id (env/reserved-binding-id (:net state) (:env state) name
-                                              (:seed state))
-        target-id (or reserved-id source-id)
-        declared (if reserved-id
-                   state
-                   (reserve-fixed-local state name target-id))
-        seeded (update declared :net h/seed-cell target-id operator)
-        consumed (update seeded :net env/consume-reserved-binding
-                         (:env state) name target-id (:seed state))]
-    [consumed (env/cell-binding target-id)]))
 
 (defn lower-let
   [expr]
@@ -356,62 +377,3 @@
     (ast/let-cell names
                   (apply ast/sequence*
                          (concat binding-forms [(ast/body expr)])))))
-
-(defn declare-constraint
-  [_compile-k state expr]
-  (let [compile*
-        (cond
-          (fn? (:compiler state))
-          (:compiler state)
-
-          :else
-          dispatch/default-compiler)
-        name (ast/name expr)
-        inputs (ast/inputs expr)
-        body (ast/body expr)
-        semantic-body
-        (cond
-          (some? (peek inputs))
-          (ast/sequence* body (ast/sym (peek inputs)))
-
-          :else
-          body)
-        {closure-output :output closure-body :body}
-        (normalize-closure-output (hidden-return-symbol state)
-                                  nil
-                                  semantic-body)
-        proposed-id (h/node-id state [:def-constraint name])
-        reserved-id (env/reserved-binding-id (:net state) (:env state) name
-                                             (:seed state))
-        closure-id (or reserved-id proposed-id)
-        state'
-        (cond
-          (some? reserved-id)
-          state
-
-          :else
-          (-> state
-              (update :net nb/ensure-cell closure-id)
-              (reserve-fixed-local name closure-id)))
-        closure-info (closure-value/closure-object (:env state')
-                                                   closure-body
-                                                   inputs
-                                                   closure-output
-                                                   (:env state'))
-        declaration-id (h/stable-node-id :compiler-2
-                                         :constraint-declaration
-                                         closure-id)
-        graph-id (call-graph/graph-cell-id closure-id)
-        callable (compiler-app/constraint-callable
-                  compile*
-                  [:compiler-2/constraint declaration-id]
-                  declaration-id
-                  (:env state')
-                  closure-info)
-        declared (-> state'
-                     (update :net h/seed-cell declaration-id closure-info)
-                     (update :net nb/ensure-cell graph-id)
-                     (update :net h/seed-cell closure-id callable)
-                     (update :net env/consume-reserved-binding
-                             (:env state) name closure-id (:seed state)))]
-    [declared (env/cell-binding closure-id)]))

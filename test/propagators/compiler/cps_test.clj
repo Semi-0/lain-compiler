@@ -221,8 +221,8 @@
         compile* (cps/make-compiler
                   (cps/compose-rules
                    (cps/on #(= :direct-operator-test (ast/type %))
-                           (fn [_compile-k state expr k]
-                             (cps/continue k state (ast/value expr))))
+                           (fn [compile-k state expr k]
+                             (cps/call compile-k state (ast/lit (ast/value expr)) k)))
                    compiler/compiler-dispatch))]
     (is (fn? (operator-value/operator-compiler-operands operator)))
     (compiler/compile-expr-with-bindings
