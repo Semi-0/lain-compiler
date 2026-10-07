@@ -18,7 +18,7 @@
                                  (into [(:context-id a)] (:argument-ids a))
                                  (:result-id a))))
 
-(defn declared-interface [network reference direction]
+(defn- declared-inputs [network reference]
   (let [path (:source/path reference)
         owner (observer/network-at-path network path)
         selected (:source/cell reference)
@@ -32,13 +32,24 @@
       (when-not (closure/closure-info? declaration)
         (throw (ex-info "Selected occurrence is not a network definition" {:reference reference})))
       (let [n (count (closure/closure-inputs declaration))
-            output (closure/closure-output declaration)
-            args (:argument-ids a)
-            ports (case direction
-                    :inputs (take n args)
-                    :outputs (if (closure/implicit-return-output? output)
-                               [(:result-id a)] (drop n args)))]
+            ports (take n (:argument-ids a))]
         (set (map #(data/reference path % []) ports))))))
+
+(defn- graph-outputs [network reference]
+  (let [path (:source/path reference)
+        owner (observer/network-at-path network path)
+        selected (:source/cell reference)]
+    (if (prop/prop? (get (net/net-env owner) selected))
+      (set (map #(data/reference path % [])
+                (:outputs (get (net/net-graph owner) selected))))
+      (throw (ex-info "Output interface requires a propagator reference"
+                      {:reference reference})))))
+
+(defn declared-interface [network reference direction]
+  (case direction
+    :inputs (declared-inputs network reference)
+    :outputs (graph-outputs network reference)
+    (throw (ex-info "Unknown interface direction" {:direction direction}))))
 
 (defn value-operator [name arity compute]
   (operator/propagator-operator
