@@ -12,8 +12,8 @@ points.
 | Module | Responsibility |
 | --- | --- |
 | `env.binding` | binding descriptors, slot keys, stable node identities |
-| `env.index` | frame and binding addresses for compilation and inspection |
-| `env.access` | flat-GUR local-first lookup and binding-value projection |
+| `env.index` | frame and binding addresses for declaration bookkeeping and inspection |
+| `env.access` | live flat-GUR lookup, writable references, and read projections |
 | `env.topology` | root/child frames and canonical local slot declarations |
 
 Generic flat GUR, compound objects, cells, TMS, and scheduling remain outside
@@ -49,13 +49,16 @@ A canonical local is represented only by compound-object slots:
 
 ```text
 environment cell
-  -- symbol slot --> binding descriptor cell
-  -- :binding/value --> value cell
+  -- symbol slot --> binding slot compound
+  -- :value slot --> binding descriptor cell
+  -- :binding/id --> canonical value cell
 ```
 
 A child frame adds live parent, scope, chain, depth, and declared-local slots.
-The declared local-name set is complete when the frame is created. A local
-declaration blocks parent traversal even while its value is unavailable.
+The initial local-name set reserves the frame's declared locals. A reservation
+blocks parent traversal even while its descriptor or value is unavailable.
+Later slot declarations are observed through the live environment; the original
+name set and lexical address index do not determine slot absence.
 
 ## Lexical access
 
@@ -65,14 +68,26 @@ Symbol compilation composes two propagators:
 (env/p:lexical-access-local-first
  symbol environment-id binding-answer-id)
 
-(env/p:binding-value
- binding-answer-id value-answer-id)
+(access/p:binding-reference
+ binding-answer-id expression-cell-id)
 ```
 
-`p:lexical-access-local-first` is a flat-GUR recursive declaration. It reads
-the local-name slot, selects the symbol slot when local, and follows the parent
-slot when missing. Nothing and contradiction wait according to propagator
-readiness. Late local values and late parent values wake the existing topology.
+An already-declared local slot reuses its real accessor endpoints. Otherwise
+`p:lexical-access-local-first` installs a complete flat-GUR lookup whose gate
+observes the current activation network: local slot existence selects the local
+accessor; absence permits recursive parent access. An unfilled local stays
+local. Late local slots, parent slots, and values wake that topology.
+
+Recursive parent lookup and compiler symbol lookup share one stable answer ID
+per environment and symbol. The index remains useful for declaration and
+inspection, but is not the authority for symbol reads. If local and inherited
+bindings arrive after both routes have been declared, their evidence meets at
+the answer cell under the existing merge/contradiction policy.
+
+`p:binding-reference` connects the canonical binding and expression cell in both
+directions using full cell content, including supported claims and contradiction.
+Definitions and connection operators therefore write to the canonical binding.
+`p:binding-value` remains the read-only projection for observation consumers.
 
 The operator path uses the same slot access. There is no strongest-value
 environment lookup before application.
@@ -85,9 +100,9 @@ selection installs the slot propagator directly:
 ```
 
 This direct access still waits for missing compound information and wakes when
-the slot arrives. Compiler symbol lookup uses the recursive accessor because it
-must distinguish a declared local from a missing local before following
-`:env/parent`; direct slot access alone cannot preserve that shadowing rule.
+the slot arrives. Compiler symbol lookup uses direct accessor topology only when
+a local slot exists; otherwise it installs the recursive gate before following
+`:env/parent`.
 
 ## Runtime ownership
 
@@ -103,6 +118,12 @@ Session extensions and sub-environments declare deterministic child frames.
 Closures capture an environment ID and compile their body below that live
 frame. Behavior closures use same-network topology and include their closure
 declaration tuple in stable application identities.
+
+Delayed conditional bodies retain only lexical declaration context, including
+the environment ID. Their ordinary flat-GUR closure receives the current
+activation network before compiling the body. No delayed body retains a Net
+snapshot. Nested and sibling lexical bodies extend their compilation paths
+before declaring child scopes, then restore their enclosing path on return.
 
 ## Removed representations
 

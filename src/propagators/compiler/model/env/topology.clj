@@ -2,11 +2,33 @@
   (:require [propagators.infra.cells.value :as value]
             [propagators.compiler.model.env.binding :as binding]
             [propagators.compiler.model.env.index :as index]
+            [propagators.infra.datastructures.compound-object.slot :as slot]
             [propagators.infra.ids :as ids]
             [propagators.infra.install :as i]
             [propagators.infra.network-builder :as nb]
             [propagators.infra.network-patch :as patch]
             [propagators.infra.propagator :as prop]))
+
+(defn p:environment-slot
+  "Name the actual compound slot relationship, including its outer endpoints."
+  [slot-key element-id collection-id]
+  (prop/construct-propagator
+   (binding/stable-node-id :environment-slot slot-key element-id collection-id)
+   [:lexical-access/slot slot-key element-id collection-id]
+   (slot/slot-activation slot-key element-id collection-id)
+   [element-id collection-id] [element-id collection-id]))
+
+(defn- environment-slot [ctx slot-key element collection]
+  (let [scope (:scope ctx)
+        element-id (i/cell-id ctx element)
+        collection-id (i/cell-id ctx collection)]
+    (-> (assoc ctx :scope [:compiler-2 :environment-slot slot-key element-id collection-id])
+        (i/install [:environment-slot slot-key]
+                   (partial p:environment-slot slot-key) element-id collection-id)
+        (assoc :scope scope))))
+
+(defn- metadata-id [environment-id role]
+  (binding/stable-node-id :environment-metadata environment-id role))
 
 (defn- declared-prop-ids [effects]
   (->> effects
@@ -42,26 +64,29 @@
   ([parent-id child-id]
    (p:scope-frame parent-id child-id #{}))
   ([parent-id child-id local-names]
+   (when (= parent-id child-id)
+     (throw (ex-info "An environment frame cannot parent itself"
+                     {:environment child-id})))
    (let [key [:compiler-2 :sub-env parent-id child-id]
-         scope-id (binding/stable-node-id key :scope)
-         parent-chain-id (binding/stable-node-id key :parent-chain)
-         child-chain-id (binding/stable-node-id key :child-chain)
-         parent-depth-id (binding/stable-node-id key :parent-depth)
-         child-depth-id (binding/stable-node-id key :child-depth)
-         local-names-id (binding/stable-node-id key :local-bindings)]
+         scope-id (metadata-id child-id :scope)
+         parent-chain-id (metadata-id parent-id :chain)
+         child-chain-id (metadata-id child-id :chain)
+         parent-depth-id (metadata-id parent-id :depth)
+         child-depth-id (metadata-id child-id :depth)
+         local-names-id (metadata-id child-id :local-bindings)]
      (fn [network]
        (let [[props installed]
              (-> (i/context network key)
-                 (i/slot binding/env-parent-key parent-id child-id)
-                 (i/slot binding/env-scope-key scope-id child-id)
-                 (i/slot binding/env-local-bindings-key local-names-id child-id)
-                 (i/slot binding/env-scope-chain-key parent-chain-id parent-id)
+                 (environment-slot binding/env-parent-key parent-id child-id)
+                 (environment-slot binding/env-scope-key scope-id child-id)
+                 (environment-slot binding/env-local-bindings-key local-names-id child-id)
+                 (environment-slot binding/env-scope-chain-key parent-chain-id parent-id)
                  (i/install :chain-extend p:extend-chain
                             parent-chain-id scope-id child-chain-id)
-                 (i/slot binding/env-scope-chain-key child-chain-id child-id)
-                 (i/slot binding/env-depth-key parent-depth-id parent-id)
+                 (environment-slot binding/env-scope-chain-key child-chain-id child-id)
+                 (environment-slot binding/env-depth-key parent-depth-id parent-id)
                  (i/install :depth-inc p:inc-depth parent-depth-id child-depth-id)
-                 (i/slot binding/env-depth-key child-depth-id child-id)
+                 (environment-slot binding/env-depth-key child-depth-id child-id)
                  (i/tell scope-id [:env/child child-id])
                  (i/tell local-names-id (set local-names))
                  commit)]
@@ -72,18 +97,18 @@
   ([env-id] (p:root-frame env-id #{}))
   ([env-id local-names]
    (let [key [:compiler-2 :root-env env-id]
-         scope-id (binding/stable-node-id key :scope)
-         chain-id (binding/stable-node-id key :chain)
-         depth-id (binding/stable-node-id key :depth)
-         local-names-id (binding/stable-node-id key :local-bindings)
+         scope-id (metadata-id env-id :scope)
+         chain-id (metadata-id env-id :chain)
+         depth-id (metadata-id env-id :depth)
+         local-names-id (metadata-id env-id :local-bindings)
          root-scope [:env/root env-id]]
      (fn [network]
        (let [[props installed]
              (-> (i/context (nb/ensure-cell network env-id) key)
-                 (i/slot binding/env-scope-key scope-id env-id)
-                 (i/slot binding/env-scope-chain-key chain-id env-id)
-                 (i/slot binding/env-depth-key depth-id env-id)
-                 (i/slot binding/env-local-bindings-key local-names-id env-id)
+                 (environment-slot binding/env-scope-key scope-id env-id)
+                 (environment-slot binding/env-scope-chain-key chain-id env-id)
+                 (environment-slot binding/env-depth-key depth-id env-id)
+                 (environment-slot binding/env-local-bindings-key local-names-id env-id)
                  (i/tell scope-id root-scope)
                  (i/tell chain-id [root-scope])
                  (i/tell depth-id 0)
@@ -99,9 +124,9 @@
     (fn [network]
       (let [[props installed]
             (-> (i/context network key)
-                (i/slot sym slot-id env-id)
+                (environment-slot sym slot-id env-id)
                 (i/tell descriptor-id (binding/cell-binding binding-id))
-                (i/slot binding/binding-value-key descriptor-id slot-id)
+                (environment-slot binding/binding-value-key descriptor-id slot-id)
                 commit)]
         [props (index/declare-binding-address installed env-id sym binding-id)]))))
 

@@ -10,30 +10,45 @@
             [propagators.infra.ids :as ids]
             [propagators.infra.message :refer [message]]))
 
+(defn lexical-context
+  [state]
+  (select-keys state [:env :seed :path :context-id :application/caller]))
+
 (defn- branch-effects
-  [compile* captured-state role body result-id]
-  (let [body-state (-> captured-state
+  [compile* context role body branch-key network result-id]
+  (let [body-state (-> context
                        (h/child role)
-                       (assoc :net (core/begin (:net captured-state))
-                              :props [] :applications []))
+                       (assoc :net (core/begin network)
+                              :props [] :applications [] :compiler compile*))
         [compiled binding] (compile* body-state body)
         body-result-id (env/binding-id binding)]
     (if (ids/node-id? body-result-id)
       (update (core/result (:net compiled)) :effects into
               (returned-outputs/copy-output-boundary
                nil
-               [:compiler-2/conditional (:seed captured-state)
-                (:path captured-state) role result-id]
+               branch-key
                body-result-id result-id))
       (throw (ex-info "Conditional body must return a cell"
                       {:role role :binding binding})))))
 
+(defn branch-callable
+  [compile* context role body branch-key]
+  (gur/recursive-closure
+   [:compiler/branch branch-key]
+   (fn [{:keys [network]} _argument-ids result-id]
+     (branch-effects compile* context role body branch-key network result-id))))
+
 (defn- declare-branch
   [compile* state role condition-id body result-id]
   (let [key [:compiler-2/conditional (:seed state) (:path state) role result-id]
+        closure-id (gur/stable-node-id [key :body-closure])
+        callable (branch-callable compile* (lexical-context state) role body key)
+        declaration {:effects [(gur/declare-cell closure-id)
+                               (gur/apply-closure-effect closure-id [] result-id)]
+                     :messages [(message closure-id callable)]}
         effect (gur/when-effect
                 key condition-id
-                (partial branch-effects compile* state role body result-id))
+                (constantly declaration))
         [_ installed] (core/eval-activation-result effect (:net state))]
     (-> state (assoc :net installed) (h/add-props [(:id effect)]))))
 

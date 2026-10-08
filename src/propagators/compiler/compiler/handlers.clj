@@ -3,6 +3,7 @@
   (:require [propagators.compiler.language.ast :as ast]
             [propagators.compiler.compiler.declarations :as declarations]
             [propagators.compiler.model.env :as env]
+            [propagators.compiler.model.env.access :as access]
             [propagators.compiler.compiler.basis :as h]
             [propagators.compiler.lowering.lazy-topology :as lazy-topology]
             [propagators.compiler.model.operator-value :as operator-value]
@@ -21,45 +22,34 @@
       (finish k (declarations/declare-operator-description declared binding candidate)))))
 
 (defn- compile-accessed-symbol
-  [state sym k]
-  (let [binding-id (h/node-id state [:lexical-access sym :binding])
-        value-id (h/node-id state [:lexical-access sym :value])
+  [state sym reference-id k]
+  (let [binding-id (access/lexical-answer-id (:env state) sym)
         network (-> (:net state)
                     (nb/ensure-cell binding-id)
-                    (nb/ensure-cell value-id))
+                    (nb/ensure-cell reference-id))
         [access-props with-access]
         ((env/p:lexical-access-local-first sym (:env state) binding-id) network)
         [value-props compiled]
-        ((env/p:binding-value binding-id value-id) with-access)]
-    (cps/continue k
-                  (-> state
-                      (assoc :net compiled)
-                      (h/add-props (into (vec access-props) value-props)))
-                  (env/cell-binding value-id))))
-
-(defn- compile-free-symbol
-  [state sym k]
-  (let [binding-id (h/node-id state [:free-symbol sym])
-        declared (-> state
-                     (update :net nb/ensure-cell binding-id)
-                     (declarations/reserve-fixed-local sym binding-id))]
-    (cps/continue k declared (env/cell-binding binding-id))))
-
-(defn- compile-found-symbol
-  [state binding-id k]
-  (let [candidate (h/strongest-or-nothing (:net state) binding-id)]
+        ((access/p:binding-reference binding-id reference-id) with-access)
+        declared (-> state (assoc :net compiled)
+                     (h/add-props (into (vec access-props) value-props)))]
     (finish k (declarations/declare-operator-description
-               state (env/cell-binding binding-id) candidate))))
+               declared (env/cell-binding reference-id)
+               (h/strongest-or-nothing compiled reference-id)))))
 
 (defn compile-symbol
   [_compile-k state expr k]
   (let [sym (ast/name expr)
-        {:keys [status binding/id]}
-        (env/lexical-binding-status (:net state) sym (:env state))]
-    (case status
-      :found (compile-found-symbol state id k)
-      :missing (compile-free-symbol state sym k)
-      (compile-accessed-symbol state sym k))))
+        existing-id (access/existing-binding-id (:net state) sym (:env state))
+        local-slot? (seq (access/local-slot-ids (:net state) sym (:env state)))
+        reference-id (or existing-id
+                         (h/stable-node-id :compiler-2 :binding (:env state) sym))
+        prepared (if (or existing-id local-slot?)
+                   state
+                   (-> state
+                       (update :net nb/ensure-cell reference-id)
+                       (declarations/reserve-fixed-local sym reference-id)))]
+    (compile-accessed-symbol prepared sym reference-id k)))
 
 (defn compile-sequence
   [compile-k state expr k]
@@ -77,6 +67,7 @@
 (defn compile-let
   [compile-k state expr k]
   (let [outer-env (:env state)
+        base-path (:path state)
         bindings (ast/bindings expr)
         names (mapv first bindings)
         initializers (vec (keep let-initializer bindings))
@@ -85,9 +76,9 @@
                (ast/body expr))
         [body-state _bindings]
         (declarations/declare-local-cells state :let-env names)]
-    (cps/call compile-k body-state body
+    (cps/call compile-k (h/child body-state :body) body
               (fn [state' binding]
-                (cps/continue k (assoc state' :env outer-env) binding)))))
+                (cps/continue k (assoc state' :env outer-env :path base-path) binding)))))
 
 (defn compile-when-topology
   [compile-k state expr k]

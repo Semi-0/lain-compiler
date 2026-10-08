@@ -91,14 +91,28 @@
 (def pipeline-definitions
   "(define walk (network [x stages out] (when (switch true (= stages :compiler-2/list-empty)) (-> x out)) (when (switch true (not (= stages :compiler-2/list-empty))) (walk ((car stages) x) (cdr stages) out)) (list out)))\n(define pipe (network [x & stages] (let-cell [out] (walk x stages out) out)))\n(define walk-right (network [x stages out] (when (switch true (= stages :compiler-2/list-empty)) (-> x out)) (when (switch true (not (= stages :compiler-2/list-empty))) (let-cell [tail-result] (walk-right x (cdr stages) tail-result) (-> ((car stages) tail-result) out))) (list out)))\n(define compose (network [& stages] (network [x] (let-cell [out] (walk-right x stages out) out))))\n(define inc1 (network [x] (+ x 1)))\n(define double (network [x] (* x 2)))")
 
-(deftest lain-defined-pipelines-and-returned-closures
-  (doseq [[call expected] [["(pipe 3)" 3]
-                           ["(pipe 3 inc1)" 4]
-                           ["(pipe 3 inc1 double inc1 double)" 18]
-                           ["((compose) 3)" 3]
-                           ["((compose inc1 double inc1 double) 3)" 15]
-                           [(str "(pipe 3 " (str/join " " (repeat 12 "inc1")) ")") 15]]]
-    (is (= expected (evaluate (str "(let-cell [] " pipeline-definitions call ")"))) call))
+(defn pipeline-result [call]
+  (evaluate (str "(let-cell [] " pipeline-definitions call ")")))
+
+(deftest lain-defined-empty-pipeline
+  (is (= 3 (pipeline-result "(pipe 3)"))))
+
+(deftest lain-defined-single-stage-pipeline
+  (is (= 4 (pipeline-result "(pipe 3 inc1)"))))
+
+(deftest lain-defined-multi-stage-pipeline
+  (is (= 18 (pipeline-result "(pipe 3 inc1 double inc1 double)"))))
+
+(deftest lain-defined-empty-composition
+  (is (= 3 (pipeline-result "((compose) 3)"))))
+
+(deftest lain-defined-multi-stage-composition
+  (is (= 15 (pipeline-result "((compose inc1 double inc1 double) 3)"))))
+
+(deftest lain-defined-twelve-stage-pipeline
+  (is (= 15 (pipeline-result (str "(pipe 3 " (str/join " " (repeat 12 "inc1")) ")")))))
+
+(deftest returned-rest-closure-captures-lexical-binding
   (is (= 15 (evaluate
              "(let-cell [] (define make (network [bias] (network [x & xs] (+ bias (+ x (car xs)))))) ((make 10) 2 3))"))))
 

@@ -152,11 +152,13 @@ Prepare these candidate meanings for later KIROSHI review:
 
 These are prepared meanings, not submitted or approved model facts. They need
 verified Git snapshots after commit and human review before synchronization.
-The known late-first-definition gap below must remain separate disputed or
-unverified evidence; it must not be hidden by the passing checks. Tests do not
-constitute approval or exhaustive proof. No database mutation is authorized.
+The original late-first-definition gap is preserved below as historical evidence,
+followed by the live-environment correction. Tests do not constitute approval or
+exhaustive proof. The separately reviewed live-slot constraint was atomically
+transacted as an unapproved candidate on 2026-10-08; the conditional proposals
+above have not been submitted or approved.
 
-## Verification results
+## Verification results at `18dcf7c`
 
 Checked on 2026-10-08 against the uncommitted compiler changes at the HEAD
 listed above. Tests used local sibling infrastructure; runtime integration used
@@ -185,7 +187,7 @@ They prove that selected requests execute at the existing boundary without
 replay and that an effect visitor can emit a later member before an earlier
 head receives a value. There is no imposed traversal order.
 
-### Late first-definition gap
+### Historical late first-definition gap at `18dcf7c`
 
 This additional probe did not produce the expected `5`:
 
@@ -217,3 +219,39 @@ The availability gate first waited, then declared five body propagators after
 receiving `true`. Two distinct `bias` binding cells were present: one contained
 `4`, while the other remained `nothing`. Thus the failure is a lexical binding
 identity/dependency gap, not a failure to activate the connection or gate.
+
+### Live environment correction
+
+The program above now returns `5`. Equivalent `if` and `cond` regressions also
+return `5`, and a definition introduced inside a delayed body reaches an
+already-compiled outside reader. These checks live in
+`test/propagators/compiler/live_lexical_compilation_test.clj`.
+
+Availability declares an ordinary flat-GUR application. Its closure retains only
+declaration context and the body AST:
+
+```clojure
+(select-keys state [:env :seed :path :context-id :application/caller])
+```
+
+The closure body receives the current activation network and starts declaration
+recording with `(core/begin network)`. It does not reuse a Net captured when the
+conditional was compiled. Recording an immutable view during that one activation
+remains valid.
+
+Symbol compilation uses the current environment's actual slot topology. Existing
+local slots reuse their accessors; missing locals install a live local-first
+gate and recursive parent lookup. Reserved unfilled locals continue to shadow
+parents. Binding indexes remain declaration/inspection data. Writable expression
+references copy full cell evidence in both directions, including contradiction;
+the separate binding-value projection stays read-only.
+
+Lexical bodies receive a `:body` compilation path before creating nested frames,
+and restore the enclosing environment and path when they return. This prevents
+the nested `let`/`let-cell` self-parent identity collision. Equivalent declarations
+continue to use stable semantic IDs; parent lookups share environment-and-symbol
+answer IDs.
+
+Full-suite acceptance and delivery status are recorded separately in the live
+lexical compilation report. Passing the gap regressions does not imply that all
+larger programs satisfy the three-second per-test limit.
