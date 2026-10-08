@@ -1,0 +1,5 @@
+Syntax error compiling at (propagators/compiler/lowering/returned_outputs.clj:40:12).
+No such var: patch/extend-propagator-outputs
+
+Full report at:
+/var/folders/n5/b91w_xyj3j92cyrf9rs1_f2w0000gn/T/clojure-15783609027345178598.edn

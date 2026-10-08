@@ -1,0 +1,12 @@
+{
+  "propagators/datastructures/support.clj": "5720c7550d8e0c3478bf28616862869e3bc4268affd4f232027b914c7711632e",
+  "propagators/datastructures/support_collection.clj": "06783689344327f9c321dc1d3c9018231ad7265ff5a6e360b5da0650fc90eb5f",
+  "propagators/datastructures/layered_value.clj": "70d30045611c391dd59e471133fac0565d233320c715285d606447bc3134c296",
+  "propagators/cells/merge.clj": "d966c3b6e9f2771c2268c085d8e5e995166f3bd6fee97d866177ad92fbdd2e24",
+  "propagators/cells/value.clj": "1d74fa605c2bc385722adaff44a5327eb04beaa6b7a3ac25c3e74a85a00d43f1",
+  "propagators/layered.clj": "6e8214350f400c803a79d14d5a6ce94d8ef462c6589b1ab6cde066592d8ff29e",
+  "propagators/core.clj": "1cdf32d71ab503d84061421e08b39a17163b8662f8b0828a25412fa8ec4f34e4",
+  "propagators/compiler_2/compiler/basis.clj": "339d2463b1c7ba3440704ad1a4bd6d559200ea28d65640ef8dd29fd8a73656fe",
+  "propagators/compiler_2/compiler/handlers.clj": "4d65541b4d675806a97c2922e6f5f82311e106791e587c6d40987d799162655e",
+  "propagators/compiler_2/model/env.clj": "302b1879aa776bd17f0d47f401b6fe572cff97586a157aa7acdbfad3b9a9a0ef"
+}

@@ -1,0 +1,160 @@
+{
+  "baseline": {
+    "complete": true,
+    "samples": [
+      {
+        "sample": 0,
+        "seeded": true,
+        "compile": 781.454917,
+        "initial-propagation": 1073.669,
+        "cells": 1562,
+        "propagators": 1916,
+        "reactivation": 8.419917
+      },
+      {
+        "sample": 1,
+        "seeded": true,
+        "compile": 575.910583,
+        "initial-propagation": 943.366292,
+        "cells": 1562,
+        "propagators": 1916,
+        "reactivation": 6.418584
+      },
+      {
+        "sample": 2,
+        "seeded": true,
+        "compile": 546.770458,
+        "initial-propagation": 927.242291,
+        "cells": 1562,
+        "propagators": 1916,
+        "reactivation": 5.551208
+      },
+      {
+        "sample": 0,
+        "seeded": false,
+        "compile": 541.798666,
+        "initial-propagation": 911.377083,
+        "cells": 1557,
+        "propagators": 1909,
+        "late-input": 15.390167,
+        "reactivation": 4.074625
+      },
+      {
+        "sample": 1,
+        "seeded": false,
+        "compile": 535.48125,
+        "initial-propagation": 898.5575,
+        "cells": 1557,
+        "propagators": 1909,
+        "late-input": 15.164292,
+        "reactivation": 3.713458
+      },
+      {
+        "sample": 2,
+        "seeded": false,
+        "compile": 535.20925,
+        "initial-propagation": 886.571375,
+        "cells": 1557,
+        "propagators": 1909,
+        "late-input": 14.589375,
+        "reactivation": 3.754667
+      }
+    ],
+    "medians": {
+      "True": {
+        "compile": 575.910583,
+        "initial-propagation": 943.366292,
+        "reactivation": 6.418584,
+        "cells": 1562,
+        "propagators": 1916
+      },
+      "False": {
+        "compile": 535.48125,
+        "initial-propagation": 898.5575,
+        "reactivation": 3.754667,
+        "late-input": 15.164292,
+        "cells": 1557,
+        "propagators": 1909
+      }
+    }
+  },
+  "current": {
+    "complete": true,
+    "samples": [
+      {
+        "sample": 0,
+        "seeded": true,
+        "compile": 858.194375,
+        "initial-propagation": 2629.18475,
+        "cells": 1766,
+        "propagators": 2324,
+        "reactivation": 383.71775
+      },
+      {
+        "sample": 1,
+        "seeded": true,
+        "compile": 727.564583,
+        "initial-propagation": 2534.793417,
+        "cells": 1766,
+        "propagators": 2324,
+        "reactivation": 381.560334
+      },
+      {
+        "sample": 2,
+        "seeded": true,
+        "compile": 734.373667,
+        "initial-propagation": 2524.222833,
+        "cells": 1766,
+        "propagators": 2324,
+        "reactivation": 389.488084
+      },
+      {
+        "sample": 0,
+        "seeded": false,
+        "compile": 715.330167,
+        "initial-propagation": 2505.439916,
+        "cells": 1761,
+        "propagators": 2317,
+        "late-input": 14.037625,
+        "reactivation": 383.760042
+      },
+      {
+        "sample": 1,
+        "seeded": false,
+        "compile": 691.074459,
+        "initial-propagation": 2502.555,
+        "cells": 1761,
+        "propagators": 2317,
+        "late-input": 13.455917,
+        "reactivation": 384.910917
+      },
+      {
+        "sample": 2,
+        "seeded": false,
+        "compile": 698.287959,
+        "initial-propagation": 2484.898125,
+        "cells": 1761,
+        "propagators": 2317,
+        "late-input": 14.412542,
+        "reactivation": 380.638333
+      }
+    ],
+    "medians": {
+      "True": {
+        "compile": 734.373667,
+        "initial-propagation": 2534.793417,
+        "reactivation": 383.71775,
+        "cells": 1766,
+        "propagators": 2324
+      },
+      "False": {
+        "compile": 698.287959,
+        "initial-propagation": 2502.555,
+        "reactivation": 383.760042,
+        "late-input": 14.037625,
+        "cells": 1761,
+        "propagators": 2317
+      }
+    }
+  }
+}

@@ -1,0 +1,13 @@
+WARNING: deliver already refers to: #'clojure.core/deliver in namespace: user, being replaced by: #'user/deliver
+{:phase :compile, :ms 315.39825}
+{:phase :initial-propagation, :ms 1664.091666}
+{:links 200, :initial-topology {:cells 1553, :propagators 1907}}
+{:phase [:ttms-update 1 :active], :ms 100.106208}
+{:transition 1, :status :active, :observed {:base 1, :support #{{:source #propagators.ids.NodeId{:uuid #uuid "24b59611-4db1-309f-ba6a-da0930fa7539"}, :timestamp 1, :premises-status :active}}, :unusable false, :evidence-count 1}, :passed true, :topology {:cells 1553, :propagators 1907}}
+{:phase [:ttms-update 2 :active], :ms 110.159625}
+{:transition 2, :status :active, :observed {:base 2, :support #{{:source #propagators.ids.NodeId{:uuid #uuid "24b59611-4db1-309f-ba6a-da0930fa7539"}, :timestamp 2, :premises-status :active}}, :unusable false, :evidence-count 1}, :passed true, :topology {:cells 1553, :propagators 1907}}
+{:phase [:ttms-update 3 :retracted], :ms 98.026625}
+{:transition 3, :status :retracted, :observed {:base :bool4/nothing, :support #{{:source #propagators.ids.NodeId{:uuid #uuid "24b59611-4db1-309f-ba6a-da0930fa7539"}, :timestamp 3, :premises-status :retracted}}, :unusable true, :evidence-count 1}, :passed true, :topology {:cells 1553, :propagators 1907}}
+{:phase [:ttms-update 4 :active], :ms 93.427125}
+{:transition 4, :status :active, :observed {:base 3, :support #{{:source #propagators.ids.NodeId{:uuid #uuid "24b59611-4db1-309f-ba6a-da0930fa7539"}, :timestamp 4, :premises-status :active}}, :unusable false, :evidence-count 1}, :passed true, :topology {:cells 1553, :propagators 1907}}
+{:complete true, :topology-growth 0}

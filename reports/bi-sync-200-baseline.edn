@@ -1,0 +1,49 @@
+{:sample :warmup, :links 10, :seeded true}
+{:phase :compile, :ms 214.34075}
+{:phase :initial-propagation, :ms 201.779584}
+{:topology {:cells 232, :propagators 206}, :result 1}
+{:phase :reactivation, :ms 3.410458}
+{:repeat-growth 0}
+{:sample 0, :links 200, :seeded true}
+{:phase :compile, :ms 781.454917}
+{:phase :initial-propagation, :ms 1073.669}
+{:topology {:cells 1562, :propagators 1916}, :result 1}
+{:phase :reactivation, :ms 8.419917}
+{:repeat-growth 0}
+{:sample 1, :links 200, :seeded true}
+{:phase :compile, :ms 575.910583}
+{:phase :initial-propagation, :ms 943.366292}
+{:topology {:cells 1562, :propagators 1916}, :result 1}
+{:phase :reactivation, :ms 6.418584}
+{:repeat-growth 0}
+{:sample 2, :links 200, :seeded true}
+{:phase :compile, :ms 546.770458}
+{:phase :initial-propagation, :ms 927.242291}
+{:topology {:cells 1562, :propagators 1916}, :result 1}
+{:phase :reactivation, :ms 5.551208}
+{:repeat-growth 0}
+{:sample 0, :links 200, :seeded false}
+{:phase :compile, :ms 541.798666}
+{:phase :initial-propagation, :ms 911.377083}
+{:topology {:cells 1557, :propagators 1909}, :result :bool4/nothing}
+{:phase :late-input, :ms 15.390167}
+{:after-update {:cells 1557, :propagators 1909}, :result 1}
+{:phase :reactivation, :ms 4.074625}
+{:repeat-growth 0}
+{:sample 1, :links 200, :seeded false}
+{:phase :compile, :ms 535.48125}
+{:phase :initial-propagation, :ms 898.5575}
+{:topology {:cells 1557, :propagators 1909}, :result :bool4/nothing}
+{:phase :late-input, :ms 15.164292}
+{:after-update {:cells 1557, :propagators 1909}, :result 1}
+{:phase :reactivation, :ms 3.713458}
+{:repeat-growth 0}
+{:sample 2, :links 200, :seeded false}
+{:phase :compile, :ms 535.20925}
+{:phase :initial-propagation, :ms 886.571375}
+{:topology {:cells 1557, :propagators 1909}, :result :bool4/nothing}
+{:phase :late-input, :ms 14.589375}
+{:after-update {:cells 1557, :propagators 1909}, :result 1}
+{:phase :reactivation, :ms 3.754667}
+{:repeat-growth 0}
+{:complete true}
