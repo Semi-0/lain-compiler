@@ -33,6 +33,7 @@
            (cps/transform-expr rewrite/let-cell->let handlers/compile-let))
    (cps/on predicates/let? handlers/compile-let)
    (cps/on predicates/when-topology? handlers/compile-when-topology)
+   (cps/on predicates/if-topology? handlers/compile-if-topology)
    (cps/on predicates/network? handlers/compile-network)
    (cps/on predicates/definition? handlers/compile-def)
    handlers/compile-application))

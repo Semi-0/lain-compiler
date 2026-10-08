@@ -183,8 +183,9 @@ form `do` is intentionally not supported.
 | `(def-cell name)` / `(def-cell name expr)` | Storage/value declaration aliases. |
 | `(def name (cell-expr [inputs] body...))` | Define an implicit-output callable cell closure. |
 | `(def-cells a b ...)` | Lower to a sequence of free cell declarations. |
-| `(if condition then else)` | Lower to application of the `if` operator. |
-| `(cond [c1 e1 ... else e])` | Lower recursively to `if`/`switch` applications. |
+| `(if condition then else)` | Compile condition once; lazily declare selected branch and project its result. |
+| `(cond [c1 e1 ... else e])` | Lower recursively to lazy `if`; unmatched without `else` waits. |
+| `(select condition then else)` | Eager first-class value selector. |
 
 Parser preprocessing accepts only `::` as a list head. `be:/` is not reader
 syntax; use `be:divide` in an environment that explicitly binds behavior

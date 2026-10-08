@@ -106,6 +106,22 @@
                   condition-id
                   (ast/body expr))))))))
 
+(defn compile-if-topology
+  [compile-k state expr k]
+  (let [base-path (:path state)]
+    (cps/call
+     compile-k (h/child state :condition) (ast/condition expr)
+     (fn [compiled condition-binding]
+       (if-let [condition-id (env/binding-id condition-binding)]
+         (finish k
+                 (lazy-topology/install-if-topology-with
+                  (:compiler compiled)
+                  (assoc compiled :path base-path)
+                  condition-id
+                  (ast/args expr)))
+         (throw (ex-info "if condition must compile to a cell"
+                         {:condition condition-binding})))))))
+
 (defn compile-network
   [_compile-k state expr k]
   (finish k (declarations/declare-closure state

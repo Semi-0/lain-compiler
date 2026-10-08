@@ -1,57 +1,48 @@
 (ns propagators.compiler.lowering.lazy-topology
-  "Compiler 2 body compilation adapted to flat GUR availability effects."
+  "Availability and boolean branches declare same-network topology once."
   (:require [propagators.compiler.compiler.basis :as h]
             [propagators.compiler.compiler.dispatch :as compiler-dispatch]
             [propagators.compiler.model.env :as env]
+            [propagators.compiler.model.operator-value :as operator-value]
             [propagators.compiler.lowering.declaration-effects :as core]
-            [propagators.infra.gur :as gur]))
+            [propagators.compiler.lowering.returned-outputs :as returned-outputs]
+            [propagators.infra.gur :as gur]
+            [propagators.infra.ids :as ids]
+            [propagators.infra.message :refer [message]]))
 
-(defn- compile-body-state
-  [compile* base-network captured-state body]
-  (let [body-state
-        (-> captured-state
-            (assoc :net (core/begin base-network)
-                   :path (conj (:path captured-state) :body)
-                   :props []
-                   :applications []))
-        [compiled-state _binding]
-        (compile* body-state body)]
-    compiled-state))
+(defn- branch-effects
+  [compile* captured-state role body result-id]
+  (let [body-state (-> captured-state
+                       (h/child role)
+                       (assoc :net (core/begin (:net captured-state))
+                              :props [] :applications []))
+        [compiled binding] (compile* body-state body)
+        body-result-id (env/binding-id binding)]
+    (if (ids/node-id? body-result-id)
+      (update (core/result (:net compiled)) :effects into
+              (returned-outputs/copy-output-boundary
+               nil
+               [:compiler-2/conditional (:seed captured-state)
+                (:path captured-state) role result-id]
+               body-result-id result-id))
+      (throw (ex-info "Conditional body must return a cell"
+                      {:role role :binding binding})))))
 
-(defn- body-effects
-  [compile* base-network captured-state body]
-  (let [compiled-state
-        (compile-body-state compile*
-                            base-network
-                            captured-state
-                            body)]
-    (core/result (:net compiled-state))))
+(defn- declare-branch
+  [compile* state role condition-id body result-id]
+  (let [key [:compiler-2/conditional (:seed state) (:path state) role result-id]
+        effect (gur/when-effect
+                key condition-id
+                (partial branch-effects compile* state role body result-id))
+        [_ installed] (core/eval-activation-result effect (:net state))]
+    (-> state (assoc :net installed) (h/add-props [(:id effect)]))))
 
 (defn install-when-topology-with
   [compile* state condition-id body]
-  (let [[prepared result-binding]
-        (h/new-cell state :when-result)
-        result-id
-        (env/binding-id result-binding)
-        when-key
-        [:compiler-2 :when (:seed prepared) (:path prepared) result-id]
-        base-network
-        (:net prepared)
-        effect
-        (gur/when-effect
-         when-key
-         condition-id
-         (fn []
-           (body-effects compile*
-                         base-network
-                         prepared
-                         body)))
-        [_ installed]
-        (core/eval-activation-result effect base-network)]
-    [(-> prepared
-         (assoc :net installed)
-         (h/add-props [(:id effect)]))
-     result-binding]))
+  (let [[prepared binding] (h/new-cell state :when-result)]
+    [(declare-branch compile* prepared :body condition-id body
+                     (env/binding-id binding))
+     binding]))
 
 (defn install-when-topology
   [state condition-id body]
@@ -59,3 +50,49 @@
                               state
                               condition-id
                               body))
+
+(defn- gate-effect
+  [state role operator input-ids output-id]
+  (let [activate (operator-value/operator-activate operator)]
+    (gur/declare-prop
+     (h/node-id state role) [:compiler-2/conditional role]
+     input-ids [output-id]
+     (fn [_ _ network]
+       (activate network (:context-id state) input-ids output-id)))))
+
+(defn- declare-boolean-gates
+  [state condition-id]
+  (let [true-id (h/node-id state :if-true)
+        negated-id (h/node-id state :if-negated)
+        then-id (h/node-id state :if-then-ready)
+        else-id (h/node-id state :if-else-ready)
+        gates [(gate-effect state :if-not (h/primitive-operator not)
+                            [condition-id] negated-id)
+               (gate-effect state :if-then-gate (h/switch-operator)
+                            [true-id condition-id] then-id)
+               (gate-effect state :if-else-gate (h/switch-operator)
+                            [true-id negated-id] else-id)]
+        activation {:effects (into (mapv gur/declare-cell
+                                         [true-id negated-id then-id else-id])
+                                   gates)
+                    :messages [(message true-id true)]}
+        [_ installed] (core/eval-activation-result activation (:net state))]
+    {:state (-> state (assoc :net installed) (h/add-props (mapv :id gates)))
+     :then-id then-id :else-id else-id}))
+
+(defn install-if-topology-with
+  [compile* state condition-id branches]
+  (if (contains? #{1 2} (count branches))
+    (let [[prepared binding] (h/new-cell state :if-result)
+          result-id (env/binding-id binding)
+          {:keys [state then-id else-id]}
+          (declare-boolean-gates prepared condition-id)
+          with-then (declare-branch compile* state :then then-id
+                                    (first branches) result-id)]
+      [(if (= 2 (count branches))
+         (declare-branch compile* with-then :else else-id
+                         (second branches) result-id)
+         with-then)
+       binding])
+    (throw (ex-info "Conditional requires one or two branches"
+                    {:branches branches}))))

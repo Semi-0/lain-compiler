@@ -12,6 +12,7 @@
 (def let-cell? (partial kind? :let-cell))
 (def let? (partial kind? :let))
 (def when-topology? (partial kind? :when-topology))
+(def if-topology? (partial kind? :if-topology))
 (def network? (partial kind? :network))
 (def compound? (partial kind? :compound))
 (def def-net? (partial kind? :def-net))

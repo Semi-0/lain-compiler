@@ -55,6 +55,16 @@
                condition-slot (ast condition)
                body-slot (ast body)}))
 
+(defn if-topology
+  ([condition then-expression]
+   (ast-object {type-slot :if-topology
+                condition-slot (ast condition)
+                args-slot [(ast then-expression)]}))
+  ([condition then-expression else-expression]
+   (ast-object {type-slot :if-topology
+                condition-slot (ast condition)
+                args-slot [(ast then-expression) (ast else-expression)]})))
+
 (defn let-cell [names body]
   (ast-object {type-slot :let-cell
                names-slot (vec names)

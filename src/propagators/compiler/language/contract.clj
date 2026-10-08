@@ -9,6 +9,7 @@
     :let-cell [(ast/body expression)]
     :let (conj (mapv second (ast/bindings expression)) (ast/body expression))
     :when-topology [(ast/condition expression) (ast/body expression)]
+    :if-topology (into [(ast/condition expression)] (ast/args expression))
     :def (if-let [body (ast/body expression)] [body] [])
     :apply (into [(ast/operator expression)] (ast/args expression))
     :network

@@ -43,6 +43,7 @@
       :let-cell [(ast/body expr)]
       :let (concat (map second (ast/bindings expr)) [(ast/body expr)])
       :when-topology [(ast/condition expr) (ast/body expr)]
+      :if-topology (into [(ast/condition expr)] (ast/args expr))
       :network [(ast/body expr)]
       :compound [(ast/body expr)]
       :def-net [(ast/body expr)]

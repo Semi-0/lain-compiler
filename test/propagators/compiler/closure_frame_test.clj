@@ -85,7 +85,7 @@
 
 (deftest recursive-frame-growth-is-stable
   (let [source
-        "(let-cell [out] (define down (network [a out] (when (switch true (<= a 1)) (-> a out)) (-> (when (switch true (> a 1)) (down (- a 1) out)) out) (list out))) (down 4 out) out)"
+        "(let-cell [out] (define down (network [a out] (when (switch true (<= a 1)) (-> a out)) (when (switch true (> a 1)) (down (- a 1) out)) (list out))) (down 4 out) out)"
         compiled (compiler/compile-source source)
         once (run-compiled compiled)
         twice (nb/run-propagators once (:props compiled))]

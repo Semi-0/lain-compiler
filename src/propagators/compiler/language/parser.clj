@@ -94,7 +94,7 @@
   (when-not (= 3 (count operands))
     (parse-error "if expects condition, then expression, and else expression"
                  {:operands operands}))
-  (apply ast/app (ast/sym 'if) (map parse-form operands)))
+  (apply ast/if-topology (map parse-form operands)))
 
 (defn- parse-when [[condition & body]]
   (when (or (nil? condition)
@@ -126,15 +126,13 @@
                   (parse-form expr))
 
                 (seq more)
-                (ast/app (ast/sym 'if)
-                         (parse-form condition)
-                         (parse-form expr)
-                         (build more))
+                (ast/if-topology (parse-form condition)
+                                 (parse-form expr)
+                                 (build more))
 
                 :else
-                (ast/app (ast/sym 'switch)
-                         (parse-form expr)
-                         (parse-form condition)))))]
+                (ast/if-topology (parse-form condition)
+                                 (parse-form expr)))))]
     (build (partition 2 clauses))))
 
 (defn- parse-application [forms]

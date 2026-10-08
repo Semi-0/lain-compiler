@@ -756,16 +756,16 @@
                       [out-id] outputs]
                   (switch-messages current-net value-id condition-id out-id)))}))
 
-(defn if-operator []
+(defn select-operator []
   (operator-value/propagator-operator
-   {:name 'if
+   {:name 'select
     :output-selector (fn [arg-ids fallback-id]
                        (let [[_condition-id _then-id _else-id explicit-out-id]
                              (vec arg-ids)]
                          [(or explicit-out-id fallback-id)]))
     :input-selector (fn [arg-ids _fallback-id _context-id]
                       (when-not (<= 3 (count arg-ids) 4)
-                        (throw (ex-info "if expects condition, then, else, and optional output"
+                        (throw (ex-info "select expects condition, then, else, and optional output"
                                         {:arg-ids arg-ids})))
                       (subvec (vec arg-ids) 0 3))
     :activate (fn [current-net inputs outputs _context-id]
@@ -901,7 +901,7 @@
     ['not (operator-builder core/not)]
     ['str (operator-builder core/str)]
     ['switch (switch-operator)]
-    ['if (if-operator)]
+    ['select (select-operator)]
     ['branch (branch-operator)]
     ['nothing? (predicate-operator 'nothing? :nothing)]
     ['contradiction? (predicate-operator 'contradiction? :contradiction)]

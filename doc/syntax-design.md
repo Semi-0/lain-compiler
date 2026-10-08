@@ -53,6 +53,8 @@ expression's cell. Definitions can be top-level program forms.
 | `network` | A canonical first-class callable declaration |
 | Application | The final expression's cell value from the applied body |
 | `let` / `let-cell` | The final body result |
+| `when` | The body result, after its condition becomes usable |
+| `if` / `cond` | The lazily selected expression's result |
 | Effect request operator | Its existing effect receipt |
 
 ```clojure
@@ -221,32 +223,76 @@ and application. No constraint-specific compiler form is involved.
 
 ## Conditional topology and recursion
 
-`if` is a value-selection operator: both operand expressions are compiled.
-Use callable selection to compile only the selected recursive body:
+`if` compiles its condition once and lazily declares only the selected branch.
+Each branch returns a cell; an explicit projection connects it to the
+conditional's result. Unknown or contradictory conditions leave both branches
+waiting. `cond` lowers to nested lazy conditionals; without `else`, no matching
+clause leaves the result waiting.
 
 ```clojure
 (define fib
   (network (n)
-    ((if (<= n 1)
-       (network () n)
-       (network ()
-         (+ (fib (- n 1))
-            (fib (- n 2))))))))
+    (if (<= n 1)
+      n
+      (+ (fib (- n 1))
+         (fib (- n 2))))))
 ```
 
 `when` declares body topology on availability. A usable `false` is available;
-`when false ...` therefore declares its body. For boolean guarding, compose a
-switch:
+`when false ...` therefore declares its body. It returns the body's final
+expression cell through an explicit projection:
 
 ```clojure
-(when (switch true condition)
-  expression)
+(let [answer (when trigger (+ input 1))]
+  answer)
 ```
 
 Recursive network construction uses flat GUR. It is on-demand topology growth,
-not tail-call optimization. Compound linked-list HOPs may recursively compose
-mapping and filtering stages; the acceptance tests cover multiple chained
-lists and late tails.
+not tail-call optimization. Branch identities are stable and declaration is
+once per branch. Previously declared topology remains if a condition changes;
+there is no implicit retraction, cancellation, or cleanup of earlier results.
+Conflicting results follow the existing merge/TTMS semantics.
+
+The first-class eager selector is now `select`:
+
+```clojure
+(let [choose select]
+  (choose condition then-value else-value))
+```
+
+Both values are compiled for `select`. `if` is reserved syntax, with no eager
+first-class alias under that name.
+
+Compound lists expose partial information. An unfilled tail is a waiting
+frontier, not evidence that the list has ended. These HOPs expose available
+prefixes and extend topology when tails arrive:
+
+```clojure
+(define map-list
+  (network [f xs]
+    (when xs
+      (cons (f (car xs)) (map-list f (cdr xs))))))
+
+(define filter-list
+  (network [predicate xs]
+    (when xs
+      (cons (cond [(predicate (car xs)) (car xs)])
+            (filter-list predicate (cdr xs))))))
+```
+
+Neither program requires an empty-tail convention. Availability gates defer
+the next traversal step while its input is unknown. They do not publish a
+durable absence predicate or infer a final length from missing information.
+Filter preserves a sparse spine: an unmatched or pending member remains an
+unfilled cell, while the recursive tail can produce independent information.
+Placing the recursive tail inside the predicate's selected branch instead
+produces a compact filter that blocks later outputs at an unknown predicate.
+No execution order is imposed to resolve that dependency.
+Historical finite-list primitives retain their existing behavior; this change
+does not alter their representation or the compound-object kernel.
+
+Further recursive examples, their expected results, and verification boundaries
+are in [lazy-conditionals.md](lazy-conditionals.md).
 
 ## Primitive and effect extensions
 
