@@ -4,4 +4,10 @@
          :git/sha "12112d2bd937dd968f143bcd85f9656ed026ddb3"}}
  :aliases {:test {:extra-paths ["test"]
                   :main-opts ["-m" "run-tests"]}
-           :bench {:extra-paths ["dev/bench"]}}}
+           :bench {:extra-paths ["dev/bench"]}
+           :experimental
+           {:extra-paths ["dev"]
+            :override-deps
+            {io.github.Semi-0/lain-infrastructure
+             {:git/url "https://github.com/Semi-0/lain-infrastructure.git"
+              :git/sha "cc5c706ebea1656a39bcccfb3e2da3cdc70e0213"}}}}}
