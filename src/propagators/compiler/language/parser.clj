@@ -2,37 +2,17 @@
   "Reader-backed source parser for compile-2 expressions.
 
   Functional networks use the ordinary reader and named CPS handlers."
-  (:require [clojure.edn :as edn]
-            [clojure.string :as str]
+  (:require [propagators.compiler.language.reader :as reader]
             [propagators.compiler.language.ast :as ast]
-            [propagators.compiler.model.rest-parameters :as rest-parameters])
-  (:import [java.io PushbackReader StringReader]))
+            [propagators.compiler.model.rest-parameters :as rest-parameters]))
 
-(def network-marker :compiler/network)
-(def ^:private eof (Object.))
+(def network-marker reader/network-marker)
+(def read-form reader/read-form)
 
 (declare parse-form)
 
 (defn- parse-error [message data]
   (throw (ex-info message data)))
-
-(defn- preprocess-source [source]
-  (str/replace source #"\(\s*::(?=\s)" (str "(" network-marker)))
-
-(defn read-form
-  "Read exactly one source form."
-  [source]
-  (let [reader (PushbackReader. (StringReader. (preprocess-source source)))
-        form (edn/read {:eof eof} reader)
-        trailing (edn/read {:eof eof} reader)]
-    (when (identical? eof form)
-      (parse-error "empty compiler-2 source" {:source source}))
-    (when-not (identical? eof trailing)
-      (parse-error "compiler-2 source must contain exactly one form"
-                   {:source source
-                    :form form
-                    :trailing trailing}))
-    form))
 
 (defn- symbol-vector [v role]
   (when-not (vector? v)
