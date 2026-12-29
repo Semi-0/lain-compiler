@@ -51,7 +51,7 @@
 (defn validate-source-form
   "Reject map literals in Lain source, including nested forms."
   [form]
-  (doseq [item (tree-seq sequential? seq form)]
+  (doseq [item (tree-seq coll? seq form)]
     (when (map? item)
       (throw (ex-info "Lain does not support map literals. Use struct."
                       {:syntax/error :map-literal :form item}))))

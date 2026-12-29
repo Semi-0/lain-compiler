@@ -32,4 +32,5 @@
   (is (= '[(struct (quote temperature) 42) :ready]
          (reader/read-forms "(struct 'temperature 42) :ready")))
   (is (some? (failure reader/read-form "#=(+ 1 2)")))
-  (is (some? (failure reader/read-form "'{:key 42}"))))
+  (is (= :map-literal (:syntax/error (ex-data (failure reader/read-form "'{:key 42}")))))
+  (is (= :map-literal (:syntax/error (ex-data (failure reader/read-form "'#{{:key 42}}"))))))
