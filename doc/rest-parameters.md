@@ -34,11 +34,18 @@ are unchanged. Application tracing retains the original caller argument cells,
 not the internal packed-list argument. There is no private execution loop or
 dynamic namespace resolution.
 
-See `examples/lain/variadic-composition.lain` for ordinary Lain implementations
-of `pipe` and `compose`, including empty and four-stage calls. No primitive
-environment extension is needed. This adds rest binding, not an `apply`/spread
-operator or general destructuring. Domain-specific adapters with fixed callback
-signatures are not made variadic by this change.
+See `examples/lain/variadic-composition.lain` for ordinary Lain definitions
+of `example:pipe` and `example:compose`, including empty and four-stage calls.
+Open the file with the terminal runtime and inspect the results:
+
+```bash
+printf 'piped\ncomposed\nidentity-result\n:quit\n' |
+  lain repl examples/lain/variadic-composition.lain
+```
+
+The results are `18`, `15`, and `3`. The example uses the core compiler
+bindings installed by the runtime. Rest binding handles this calling convention
+for networks with a declared rest parameter.
 
 Tests cover malformed parameters, fixed/explicit output contracts, empty and
 multi-element lists, lexical capture, late values/callables, stable repeated
