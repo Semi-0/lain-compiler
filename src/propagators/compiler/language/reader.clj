@@ -48,6 +48,15 @@
                :unexpected-delimiter (format "Unexpected `%s` with no matching opener. Remove this delimiter." found))]
     (format "Line %d, column %d. %s\n%s\n%s" line column hint excerpt caret)))
 
+(defn validate-source-form
+  "Reject map literals in Lain source, including nested forms."
+  [form]
+  (doseq [item (tree-seq sequential? seq form)]
+    (when (map? item)
+      (throw (ex-info "Lain does not support map literals. Use struct."
+                      {:syntax/error :map-literal :form item}))))
+  form)
+
 (defn read-form
   "Read exactly one source form. A delimiter error carries :diagnostic in ex-data."
   [source]
@@ -61,7 +70,7 @@
         (when-not (identical? eof trailing)
           (throw (ex-info "compiler-2 source must contain exactly one form"
                           {:source source :form form :trailing trailing})))
-        form)
+        (validate-source-form form))
       (catch RuntimeException e
         (let [message (or (ex-message e) "")
               incomplete? (str/starts-with? message "EOF while reading")
