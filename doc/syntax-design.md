@@ -23,6 +23,7 @@ or the external effect execution boundary.
 ```text
 expression := literal
             | symbol
+            | (quote datum)
             | (define symbol)
             | (define symbol expression)
             | (network parameters expression+)
@@ -40,6 +41,11 @@ parameters := (symbol* [& symbol]) | [symbol* [& symbol]]
 `nil`. A source entry point reads exactly one form. `compile-program` compiles
 nonempty ordered reader forms in a shared environment.
 
+`'field` abbreviates `(quote field)` and creates a literal symbol without
+resolving it against the current environment. A quote can supply a data value
+as an ordinary application argument. For example, `(p:slot 'field object)`
+reads the symbol-keyed field of a compound value.
+
 There is no `do` form. Bodies contain ordered expressions and return the final
 expression's cell. Definitions can be top-level program forms.
 
@@ -49,6 +55,7 @@ expression's cell. Definitions can be top-level program forms.
 | --- | --- |
 | Literal | Its value |
 | Symbol | The value of its live lexical binding; unavailable symbols wait |
+| `quote` | Its argument as data |
 | `define` | A binding declaration receipt |
 | `network` | A canonical first-class callable declaration |
 | Application | The final expression's cell value from the applied body |

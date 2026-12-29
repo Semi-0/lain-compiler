@@ -118,6 +118,11 @@
 (defn- parse-application [forms]
   (apply ast/app (map parse-form forms)))
 
+(defn- parse-quote [operands]
+  (when-not (= 1 (count operands))
+    (parse-error "quote expects one datum" {:operands operands}))
+  (ast/lit (first operands)))
+
 (defn parse-form
   "Normalize one reader form into compiler-2 source IR."
   [form]
@@ -136,6 +141,7 @@
       if (parse-if (rest form))
       when (parse-when (rest form))
       cond (parse-cond-form (rest form))
+      quote (parse-quote (rest form))
       do (removed-form form)
       (parse-application form))
 

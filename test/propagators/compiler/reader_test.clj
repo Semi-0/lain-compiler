@@ -26,3 +26,10 @@
   (is (= "compiler-2 source must contain exactly one form" (ex-message (failure reader/read-form "(a)(b)"))))
   (is (= "empty compiler-2 source" (ex-message (failure reader/read-form "; empty"))))
   (is (nil? (:diagnostic (ex-data (failure reader/read-form "(1bad ["))))))
+
+(deftest quote-is-ordinary-source-syntax
+  (is (= '(quote temperature) (reader/read-form "'temperature")))
+  (is (= '[(struct (quote temperature) 42) :ready]
+         (reader/read-forms "(struct 'temperature 42) :ready")))
+  (is (some? (failure reader/read-form "#=(+ 1 2)")))
+  (is (some? (failure reader/read-form "'{:key 42}"))))

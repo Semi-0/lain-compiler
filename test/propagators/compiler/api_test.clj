@@ -39,6 +39,17 @@
     (is (vector? (:application-metadata result)))
     (is (= [] (:diagnostics result)))))
 
+(deftest quote-publishes-data-instead-of-resolving-it
+  (let [[environment options] (live-environment)]
+    (doseq [source ["(let [field 99] 'field)" "(quote field)"]]
+      (is (= 'field (result-value (api/compile-source source environment options)))))
+    (is (= '(unbound 42)
+           (result-value (api/compile-source "'(unbound 42)" environment options))))
+    (doseq [source ["(quote)" "(quote x y)"]]
+      (is (thrown-with-msg? clojure.lang.ExceptionInfo
+                            #"quote expects one datum"
+                            (api/compile-source source environment options))))))
+
 (deftest compiler-api-rejects-invalid-input
   (let [[environment options] (live-environment)]
     (testing "nil is a literal expression returning a cell"

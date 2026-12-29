@@ -383,8 +383,9 @@
 (defn slot-operator
   "Generic compiler-2 `p:slot`.
 
-  `(p:slot k coll)` reads slot `k` into the expression result.
-  `(p:slot k value coll)` connects `value` and `coll` bidirectionally."
+  `(p:slot 'field coll)` reads a symbol-keyed field into the expression result.
+  `(p:slot 'field value coll)` connects the cell and field bidirectionally.
+  Existing compound protocols may use other key values."
   []
   (letfn [(plan [arg-ids out-id]
             (let [arg-ids (vec arg-ids)
