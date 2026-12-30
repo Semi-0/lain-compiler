@@ -8,7 +8,6 @@
             [propagators.compiler.model.operator-value :as operator-value]
             [propagators.compiler.operators.block-premise :as premise]
             [propagators.infra.datastructures.dependency :as dependency]
-            [propagators.infra.datastructures.scope-source :as scope-source]
             [propagators.infra.datastructures.tms.distributed :as tms]
             [propagators.compiler.lowering.declaration-effects :as core]
             [propagators.infra.gur :as gur]
@@ -20,7 +19,6 @@
 (defn- unwrap-compiler-value
   [v]
   (-> v
-      scope-source/unwrap
       tms/distributed-base-value
       dependency/unwrap))
 

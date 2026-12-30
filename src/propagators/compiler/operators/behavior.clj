@@ -17,7 +17,6 @@
             [propagators.infra.datastructures.dependency :as dependency]
             [propagators.infra.datastructures.event :as event]
             [propagators.infra.datastructures.reducer-subnet :as reducer]
-            [propagators.infra.datastructures.scope-source :as scope-source]
             [propagators.infra.datastructures.tms.distributed :as tms]
             [propagators.infra.message :refer [message]]
             [propagators.infra.network :as net]))
@@ -25,7 +24,6 @@
 (defn- unwrap-compiler-value
   [v]
   (-> v
-      scope-source/unwrap
       tms/distributed-base-value
       dependency/unwrap))
 

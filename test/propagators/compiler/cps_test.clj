@@ -10,7 +10,6 @@
             [propagators.compiler.common.cps :as cps]
             [propagators.infra.datastructures.compound-object :as obj]
             [propagators.infra.datastructures.dependency :as dependency]
-            [propagators.infra.datastructures.scope-source :as scope-source]
             [propagators.infra.ids :as ids]
             [propagators.infra.network :as net]
             [propagators.infra.network-builder :as nb]))
@@ -38,9 +37,6 @@
 (defn- semantic-value [network id]
   (loop [v (net/network-cell-strongest network id)]
     (cond
-      (scope-source/scope-value? v)
-      (recur (scope-source/base-value v))
-
       (dependency/dependency-value? v)
       (recur (dependency/base-value v))
 

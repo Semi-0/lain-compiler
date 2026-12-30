@@ -13,7 +13,6 @@
             [propagators.infra.datastructures.compound-object.network-slot :as network-slot]
             [propagators.infra.datastructures.dependency :as dependency]
             [propagators.infra.datastructures.event :as event]
-            [propagators.infra.datastructures.scope-source :as scope-source]
             [propagators.infra.datastructures.tms.distributed :as tms]
             [propagators.infra.gur :as gur]
             [propagators.infra.ids :as ids]
@@ -481,7 +480,6 @@
 (defn- unwrap-compiler-value
   [v]
   (-> v
-      scope-source/unwrap
       tms/distributed-base-value
       dependency/unwrap
       unwrap-event-current
@@ -557,10 +555,9 @@
 
 (defn- dependency-sources
   [v]
-  (let [scope-unwrapped (scope-source/unwrap v)]
-    (if (dependency/dependency-value? scope-unwrapped)
-      (dependency/sources scope-unwrapped)
-      #{})))
+  (if (dependency/dependency-value? v)
+    (dependency/sources v)
+    #{}))
 
 (defn contextual-primitive-operator
   "Primitive wrapper that reads the implicit compiler-2 context cell and emits
