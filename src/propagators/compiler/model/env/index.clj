@@ -64,46 +64,50 @@
           (update-in topology [:reservations env-id] dissoc sym)
           topology))))))
 
-(defn- local-binding-ids [network env-id sym]
-  (let [declared (get-in (net/network-dict-entry network lexical-topology-key)
-                         [:frames env-id :bindings sym])
-        runtime (->> (runtime-topology network)
-                     (keep (fn [[key id]]
-                             (when (and (= :binding (first key))
-                                        (= env-id (second key))
-                                        (= sym (nth key 2 nil)))
-                               id)))
-                     set)]
-    (into (set declared) runtime)))
+(defn- local-binding-ids [runtime env-id sym declared]
+  ;; Runtime candidate keys include the cell id, so only the fallback needs
+  ;; enumeration. Two distinct cells suffice to establish ambiguity.
+  (reduce-kv
+   (fn [ids k id]
+     (if (and (= :binding (nth k 0 nil))
+              (= env-id (nth k 1 nil))
+              (= sym (nth k 2 nil)))
+       (let [found (conj ids id)]
+         (if (> (count found) 1) (reduced found) found))
+       ids))
+   (or declared #{}) runtime))
+
+(defn- local-binding-status [frame runtime env-id sym]
+  ;; An empty cell still shadows its parent. Resolve the address only.
+  (if-let [id (or (get-in frame [:current-bindings sym])
+                  (get runtime [:current-binding env-id sym]))]
+    {:status :found :binding/id id}
+    (let [ids (local-binding-ids runtime env-id sym (get-in frame [:bindings sym]))]
+      (case (count ids)
+        0 nil
+        1 {:status :found :binding/id (first ids)}
+        {:status :ambiguous}))))
 
 (defn local-binding-id [network env-id sym]
-  (or (get-in (net/network-dict-entry network lexical-topology-key)
-              [:frames env-id :current-bindings sym])
-      (runtime-topology-value network [:current-binding env-id sym])
-      (let [ids (local-binding-ids network env-id sym)]
-        (when (= 1 (count ids)) (first ids)))))
+  (let [frame (get-in (net/network-dict-entry network lexical-topology-key)
+                      [:frames env-id])]
+    (:binding/id (local-binding-status frame (runtime-topology network) env-id sym))))
 
 (defn lexical-binding-status [network sym env-id]
-  (let [frames (:frames (net/network-dict-entry network lexical-topology-key))]
+  (let [frames (:frames (net/network-dict-entry network lexical-topology-key))
+        runtime (runtime-topology network)]
     (loop [frame-id env-id seen #{}]
       (when-not (contains? seen frame-id)
-        (let [{:keys [parent-id] :as frame} (get frames frame-id)
-              known? (or frame
-                         (runtime-topology-value network
-                                                 [:frame frame-id :scope/source-id])
-                         (runtime-topology-value network
-                                                 [:frame frame-id :scope/chain-id]))
-              parent-id (or parent-id
-                            (runtime-topology-value network
-                                                    [:frame frame-id :parent-id]))
-              bound-id (local-binding-id network frame-id sym)
-              bound-ids (local-binding-ids network frame-id sym)]
-          (cond
-            bound-id {:status :found :binding/id bound-id}
-            (seq bound-ids) {:status :ambiguous}
-            parent-id (recur parent-id (conj seen frame-id))
-            known? {:status :missing}
-            :else {:status :unknown}))))))
+        (let [frame (get frames frame-id)]
+          (or (local-binding-status frame runtime frame-id sym)
+              (if-let [parent (or (:parent-id frame)
+                                  (get runtime [:frame frame-id :parent-id]))]
+                (recur parent (conj seen frame-id))
+                (if (or frame
+                        (get runtime [:frame frame-id :scope/source-id])
+                        (get runtime [:frame frame-id :scope/chain-id]))
+                  {:status :missing}
+                  {:status :unknown}))))))))
 
 (defn lexical-binding-id [network sym env-id]
   (let [{:keys [status binding/id]} (lexical-binding-status network sym env-id)]

@@ -2,6 +2,7 @@
   (:require [propagators.infra.runner :as runner]
             [clojure.test :refer [deftest is]]
             [propagators.infra.cells.value :as value]
+            [propagators.compiler.model.env.index :as index]
             [propagators.compiler.model.env :as env]
             [propagators.infra.core :as core]
             [propagators.infra.ids :as ids]
@@ -91,3 +92,40 @@
        clojure.lang.ExceptionInfo
        #"live environment cell"
        (env/declare-bindings net/empty-net {} [['x 1]]))))
+
+(deftest nearest-cell-resolves-before-candidate-enumeration
+  (let [[parent child outer inner] (repeatedly 4 ids/new-node-id)
+        n (-> net/empty-net
+              (index/declare-binding-address parent 'x outer)
+              (index/declare-frame-addresses child nil nil parent)
+              (index/declare-binding-address child 'x inner)
+              (nb/install-cell inner))]
+    (is (value/nothing? (net/network-cell-strongest n inner)))
+    (with-redefs-fn {#'index/local-binding-ids
+                     (fn [& _] (throw (AssertionError. "unexpected candidate scan")))}
+      #(do (is (= inner (env/lexical-binding-id n 'x child)))
+           (is (= inner (env/local-binding-id n child 'x)))))))
+
+(deftest lexical-candidates-are-checked-once-per-unresolved-frame
+  (let [[parent child outer a b] (repeatedly 5 ids/new-node-id)
+        n (index/declare-binding-address net/empty-net parent 'x outer)
+        base {[:frame child :parent-id] parent}
+        one (assoc base [:binding child 'x a] a)
+        many (assoc one [:binding child 'x b] b)
+        scans (atom [])
+        enumerate @#'index/local-binding-ids
+        lookup (fn [runtime]
+                 (with-redefs-fn
+                   {#'index/runtime-topology (constantly runtime)
+                    #'index/local-binding-ids
+                    (fn [rt frame sym declared]
+                      (swap! scans conj frame)
+                      (enumerate rt frame sym declared))}
+                   #(env/lexical-binding-status n 'x child)))]
+    (is (= {:status :found :binding/id outer} (lookup base)))
+    (is (= [child] @scans))
+    (is (= {:status :found :binding/id a} (lookup one)))
+    (is (= {:status :ambiguous} (lookup many)))
+    (is (= {:status :found :binding/id b}
+           (lookup (assoc many [:current-binding child 'x] b))))
+    (is (= [child child child] @scans))))
