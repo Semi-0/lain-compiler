@@ -2,7 +2,7 @@
  :deps {borkdude/edamame {:mvn/version "1.6.42"}
         io.github.Semi-0/lain-infrastructure
         {:git/url "https://github.com/Semi-0/lain-infrastructure.git"
-         :git/sha "d18f0e704dca570c62b3d1706c8984d901641295"}}
+         :git/sha "c5547616e71031b72980b1493404c87cf72218fd"}}
  :aliases {:test {:extra-paths ["test" "dev"]
                   :main-opts ["-m" "run-tests"]}
            :quote-literals {:extra-paths ["dev"]
@@ -13,4 +13,4 @@
             :override-deps
             {io.github.Semi-0/lain-infrastructure
              {:git/url "https://github.com/Semi-0/lain-infrastructure.git"
-              :git/sha "00074c6473f9fdd9ad4a40b393b03a66aa5015e8"}}}}}
+              :git/sha "8a470974e0f1f4b3984853a09321dfb971aba5f1"}}}}}
