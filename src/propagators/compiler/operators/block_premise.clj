@@ -11,6 +11,9 @@
 (def binding-contexts-key :compiler-2/block-premise-binding-contexts)
 (def application-dependence-key :compiler-2/application-dependence-cells)
 
+(defn source-premise-id [value]
+  (if (symbol? value) (keyword value) value))
+
 (defn premise-id
   ([block-id version]
    [block-id version])

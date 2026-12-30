@@ -42,9 +42,24 @@ parameters := (symbol* [& symbol]) | [symbol* [& symbol]]
 nonempty ordered reader forms in a shared environment.
 
 `'field` abbreviates `(quote field)` and creates a literal symbol without
-resolving it against the current environment. A quote can supply a data value
+resolving it against the current environment. Use quoted symbols for field
+names and named values in Lain source. The reader rejects keyword literals
+such as `:field`, including inside quoted collections. Host-language APIs can
+still use their own EDN data representation. A quote can supply a data value
 as an ordinary application argument. For example, `(p:slot 'field object)`
 reads the symbol-keyed field of a compound value.
+
+To migrate an existing checkout, run the scanner from the compiler checkout.
+
+```bash
+clojure -M:quote-literals --write /path/to/project
+clojure -M:quote-literals --check /path/to/project
+```
+
+The scanner uses reader token locations for `.lain` files and Markdown
+fences tagged `lain`. Tag older Lain snippets accordingly so the scanner can
+leave Clojure, EDN, shell commands, and captured output untouched. The
+`--check` option exits with status 1 when it finds a file to migrate.
 
 There is no `do` form. Bodies contain ordered expressions and return the final
 expression's cell. Definitions can be top-level program forms.

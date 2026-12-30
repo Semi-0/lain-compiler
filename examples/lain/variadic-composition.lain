@@ -1,8 +1,8 @@
 (define pipe-list
   (network [x stages out]
-    (when (switch true (= stages :compiler-2/list-empty))
+    (when (switch true (= stages (list)))
       (-> x out))
-    (when (switch true (not (= stages :compiler-2/list-empty)))
+    (when (switch true (not (= stages (list))))
       (pipe-list ((car stages) x) (cdr stages) out))
     (list out)))
 
@@ -14,9 +14,9 @@
 
 (define compose-list
   (network [x stages out]
-    (when (switch true (= stages :compiler-2/list-empty))
+    (when (switch true (= stages (list)))
       (-> x out))
-    (when (switch true (not (= stages :compiler-2/list-empty)))
+    (when (switch true (not (= stages (list))))
       (let-cell [tail-result]
         (compose-list x (cdr stages) tail-result)
         (-> ((car stages) tail-result) out)))

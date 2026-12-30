@@ -121,7 +121,7 @@
 (defn- parse-quote [operands]
   (when-not (= 1 (count operands))
     (parse-error "quote expects one datum" {:operands operands}))
-  (ast/lit (first operands)))
+  (ast/lit (reader/validate-source-form (first operands))))
 
 (defn parse-form
   "Normalize one reader form into compiler-2 source IR."
@@ -134,7 +134,7 @@
     (case (first form)
       let (parse-let (rest form))
       let-cell (parse-let-cell (rest form))
-      (:compiler/network cell-expr def-net def-constraint def def-cell def-cells compound)
+      (compiler/network cell-expr def-net def-constraint def def-cell def-cells compound)
       (removed-form form)
       network (parse-functional-network (rest form))
       define (parse-define (rest form))
@@ -152,7 +152,7 @@
     (ast/sym form)
 
     :else
-    (ast/lit form)))
+    (ast/lit (reader/validate-source-form form))))
 
 (defn parse-string
   "Parse one source string into compiler-2 source IR."

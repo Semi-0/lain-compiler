@@ -89,7 +89,7 @@
       (is (= (subvec invocation 1) (:argument-ids topology))))))
 
 (def pipeline-definitions
-  "(define walk (network [x stages out] (when (switch true (= stages :compiler-2/list-empty)) (-> x out)) (when (switch true (not (= stages :compiler-2/list-empty))) (walk ((car stages) x) (cdr stages) out)) (list out)))\n(define pipe (network [x & stages] (let-cell [out] (walk x stages out) out)))\n(define walk-right (network [x stages out] (when (switch true (= stages :compiler-2/list-empty)) (-> x out)) (when (switch true (not (= stages :compiler-2/list-empty))) (let-cell [tail-result] (walk-right x (cdr stages) tail-result) (-> ((car stages) tail-result) out))) (list out)))\n(define compose (network [& stages] (network [x] (let-cell [out] (walk-right x stages out) out))))\n(define inc1 (network [x] (+ x 1)))\n(define double (network [x] (* x 2)))")
+  "(define walk (network [x stages out] (when (switch true (= stages (list))) (-> x out)) (when (switch true (not (= stages (list)))) (walk ((car stages) x) (cdr stages) out)) (list out)))\n(define pipe (network [x & stages] (let-cell [out] (walk x stages out) out)))\n(define walk-right (network [x stages out] (when (switch true (= stages (list))) (-> x out)) (when (switch true (not (= stages (list)))) (let-cell [tail-result] (walk-right x (cdr stages) tail-result) (-> ((car stages) tail-result) out))) (list out)))\n(define compose (network [& stages] (network [x] (let-cell [out] (walk-right x stages out) out))))\n(define inc1 (network [x] (+ x 1)))\n(define double (network [x] (* x 2)))")
 
 (defn pipeline-result [call]
   (evaluate (str "(let-cell [] " pipeline-definitions call ")")))

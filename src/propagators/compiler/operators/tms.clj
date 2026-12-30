@@ -6,6 +6,7 @@
             [propagators.compiler.model.env :as env]
             [propagators.compiler.compiler.basis :as h]
             [propagators.compiler.model.operator-value :as operator-value]
+            [propagators.compiler.operators.block-premise :as premise]
             [propagators.infra.datastructures.dependency :as dependency]
             [propagators.infra.datastructures.scope-source :as scope-source]
             [propagators.infra.datastructures.tms.distributed :as tms]
@@ -275,7 +276,7 @@
                                     {:arg-ids arg-ids})))
                   (let [closure-value (h/strongest-or-nothing network closure-id)
                         closure-info (application/callable-declaration closure-value)
-                        premise (h/strongest-or-nothing network premise-id)
+                        premise (premise/source-premise-id (h/strongest-or-nothing network premise-id))
                         epoch (h/strongest-or-nothing network epoch-id)]
                     (if (or (value/unusable? closure-value)
                             (not (application/compiler-callable? closure-value))
@@ -292,7 +293,7 @@
 (defn- premise-input-messages
   [network value-id premise-id epoch-id out-id]
   (let [v (unwrap-compiler-value (net/network-cell-strongest network value-id))
-        premise (unwrap-compiler-value (net/network-cell-strongest network premise-id))
+        premise (premise/source-premise-id (unwrap-compiler-value (net/network-cell-strongest network premise-id)))
         epoch (unwrap-compiler-value (net/network-cell-strongest network epoch-id))]
     (if (or (value/unusable? v)
             (value/unusable? premise)
@@ -309,7 +310,7 @@
 (defn- premise-content-input-messages
   [network value-id premise-id epoch-id out-id]
   (let [v (net/network-cell-content network value-id)
-        premise (unwrap-compiler-value (net/network-cell-strongest network premise-id))
+        premise (premise/source-premise-id (unwrap-compiler-value (net/network-cell-strongest network premise-id)))
         epoch (unwrap-compiler-value (net/network-cell-strongest network epoch-id))]
     (if (or (value/unusable? v)
             (value/unusable? premise)
@@ -325,7 +326,7 @@
 
 (defn- premise-state-messages
   [active? network premise-id epoch-id out-id]
-  (let [premise (unwrap-compiler-value (net/network-cell-strongest network premise-id))
+  (let [premise (premise/source-premise-id (unwrap-compiler-value (net/network-cell-strongest network premise-id)))
         epoch (unwrap-compiler-value (net/network-cell-strongest network epoch-id))]
     (if (or (value/unusable? premise)
             (value/unusable? epoch))

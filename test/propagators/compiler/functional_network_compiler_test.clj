@@ -19,7 +19,7 @@
   (net/network-cell-strongest (run compiled) (:cell compiled)))
 
 (deftest literals-and-primitive-symbols-return-cells
-  (doseq [form [42 false "answer" :answer]]
+  (doseq [form [42 false "answer"]]
     (let [compiled (compiler/compile-form form)]
       (is (ids/node-id? (:cell compiled)))
       (is (= form (result compiled)))))

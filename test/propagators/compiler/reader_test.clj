@@ -29,8 +29,15 @@
 
 (deftest quote-is-ordinary-source-syntax
   (is (= '(quote temperature) (reader/read-form "'temperature")))
-  (is (= '[(struct (quote temperature) 42) :ready]
-         (reader/read-forms "(struct 'temperature 42) :ready")))
+  (is (= '[(struct (quote temperature) 42) (quote ready)]
+         (reader/read-forms "(struct 'temperature 42) 'ready")))
   (is (some? (failure reader/read-form "#=(+ 1 2)")))
   (is (= :map-literal (:syntax/error (ex-data (failure reader/read-form "'{:key 42}")))))
   (is (= :map-literal (:syntax/error (ex-data (failure reader/read-form "'#{{:key 42}}"))))))
+
+(deftest bare-keywords-are-rejected
+  (doseq [text [":field" "(list :field)" "':field" "'[:field]"]]
+    (is (= :keyword-literal (:syntax/error (ex-data (failure reader/read-form text))))))
+  (doseq [form [:field '(list :field) '(quote :field) #{:field}]]
+    (is (= :keyword-literal
+           (:syntax/error (ex-data (failure #(api/compile-form % nil {}) form)))))))

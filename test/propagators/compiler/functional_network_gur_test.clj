@@ -35,9 +35,9 @@
   "(define map-list
      (network (f xs)
        (let-cell [answer]
-         (when (switch true (= xs :compiler-2/list-empty))
+         (when (switch true (= xs (list)))
            (define answer (list)))
-         (when (switch true (not (= xs :compiler-2/list-empty)))
+         (when (switch true (not (= xs (list))))
            (define answer
              (cons (f (car xs)) (map-list f (cdr xs)))))
          answer)))")
@@ -46,9 +46,9 @@
   "(define filter-list
      (network (predicate xs)
        (let-cell [answer]
-         (when (switch true (= xs :compiler-2/list-empty))
+         (when (switch true (= xs (list)))
            (define answer (list)))
-         (when (switch true (not (= xs :compiler-2/list-empty)))
+         (when (switch true (not (= xs (list))))
            (let [head (car xs)
                  tail (filter-list predicate (cdr xs))
                  keep (predicate head)]
@@ -60,12 +60,12 @@
   "(define zip-with
      (network (f xs ys)
        (let-cell [answer]
-         (when (switch true (= xs :compiler-2/list-empty))
+         (when (switch true (= xs (list)))
            (define answer (list)))
-         (when (switch true (not (= xs :compiler-2/list-empty)))
-           (when (switch true (= ys :compiler-2/list-empty))
+         (when (switch true (not (= xs (list))))
+           (when (switch true (= ys (list)))
              (define answer (list)))
-           (when (switch true (not (= ys :compiler-2/list-empty)))
+           (when (switch true (not (= ys (list))))
              (define answer
                (cons (f (car xs) (car ys))
                      (zip-with f (cdr xs) (cdr ys))))))

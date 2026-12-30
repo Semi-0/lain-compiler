@@ -3,7 +3,7 @@
   (:require [clojure.string :as str]
             [edamame.core :as indexed]))
 
-(def network-marker :compiler/network)
+(def network-marker 'compiler/network)
 (def ^:private marker-pattern #"(\(\s*)::(?=\s)")
 
 (def ^:private reader-options
@@ -49,12 +49,17 @@
     (format "Line %d, column %d. %s\n%s\n%s" line column hint excerpt caret)))
 
 (defn validate-source-form
-  "Reject map literals in Lain source, including nested forms."
+  "Validate the literal syntax of a Lain reader form."
   [form]
   (doseq [item (tree-seq coll? seq form)]
-    (when (map? item)
+    (cond
+      (map? item)
       (throw (ex-info "Lain does not support map literals. Use struct."
-                      {:syntax/error :map-literal :form item}))))
+                      {:syntax/error :map-literal :form item}))
+
+      (keyword? item)
+      (throw (ex-info (str "Lain does not support keyword literals. Use '" (symbol item) ".")
+                      {:syntax/error :keyword-literal :form item}))))
   form)
 
 (defn read-forms
