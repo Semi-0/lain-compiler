@@ -13,4 +13,4 @@
             :override-deps
             {io.github.Semi-0/lain-infrastructure
              {:git/url "https://github.com/Semi-0/lain-infrastructure.git"
-              :git/sha "a560530545393aa41887a07f5c3da8e3fa48bdd1"}}}}}
+              :git/sha "f25049eeb6048f851a1290517cb10bdfa0cb04b8"}}}}}
