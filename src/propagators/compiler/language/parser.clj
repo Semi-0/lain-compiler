@@ -62,9 +62,9 @@
 
 (defn- parse-define [operands]
   (let [[name expression] operands]
-    (when-not (and (symbol? name) (contains? #{1 2} (count operands)))
-      (parse-error "define expects a name and optional expression" {:operands operands}))
-    (ast/def* name (if (= 2 (count operands)) (parse-form expression) nil))))
+    (when-not (and (= 2 (count operands)) (symbol? name))
+      (parse-error "define expects a name and a value expression" {:operands operands}))
+    (ast/def* name (parse-form expression))))
 
 (defn- removed-form [form]
   (parse-error (str (first form) " was removed; use define, network, connections, and a body return")

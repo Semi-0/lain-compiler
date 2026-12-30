@@ -24,7 +24,6 @@ or the external effect execution boundary.
 expression := literal
             | symbol
             | (quote datum)
-            | (define symbol)
             | (define symbol expression)
             | (network parameters expression+)
             | (let [symbol expression ...] expression+)
@@ -37,9 +36,10 @@ expression := literal
 parameters := (symbol* [& symbol]) | [symbol* [& symbol]]
 ```
 
-`nil` is a literal. An omitted definition value is distinct from a literal
-`nil`. A source entry point reads exactly one form. `compile-program` compiles
-nonempty ordered reader forms in a shared environment.
+`define` requires a value expression. `nil` is a concrete literal, so
+`(define answer nil)` is a complete definition. A source entry point reads
+exactly one form. `compile-program` compiles nonempty ordered reader forms in
+a shared environment.
 
 `'field` abbreviates `(quote field)` and creates a literal symbol without
 resolving it against the current environment. Use quoted symbols for field
@@ -102,14 +102,14 @@ It declares a connection from the source cell to that target and returns an
 inspectable receipt immediately. Propagation supplies the target's information.
 
 ```clojure
-(let []
-  (define answer)
+(let-cell [answer]
   (define answer 42)
   answer)
 ```
 
-Both definitions refer to the same target. Conflicting information follows the
-existing cell/TMS merge rules; a later definition does not silently replace it.
+The definition uses the cell already declared by `let-cell`. Repeated
+definitions of the same name also refer to the same target. Conflicting
+information follows the existing cell/TMS merge rules.
 
 ```clojure
 (let []
