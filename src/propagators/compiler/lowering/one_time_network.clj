@@ -135,7 +135,7 @@
       {:id id :role role})))
   id)
 
-(defn run-flat-gur-once
+(defn run-once
   [active-net context-id closure-id argument-ids projection result-id]
   (let [snapshot-id
         (assert-private-id!
@@ -193,7 +193,7 @@
    (one-time-operator (compound-projection)))
   ([projection]
    (operator-value/propagator-operator
-    {:name 'run-flat-gur-once
+    {:name 'network:once
      :input-selector
      (fn [arg-ids _fallback-id _context-id]
        (let [arguments (vec arg-ids)]
@@ -201,7 +201,7 @@
            (< (count arguments) 2)
            (throw
             (ex-info
-             "run-flat-gur-once expects trigger, closure, and optional arguments"
+             "network:once expects trigger, closure, and optional arguments"
              {:arg-ids arguments}))
 
            :else
@@ -216,7 +216,7 @@
 
            :else
            (let [{:keys [value]}
-                 (run-flat-gur-once
+                 (run-once
                   network
                   context-id
                   closure-id
@@ -227,7 +227,7 @@
 
 (defn one-time-environment
   []
-  [['run-flat-gur-once (one-time-operator)]])
+  [['network:once (one-time-operator)]])
 
 (defn trace-environment
   []
