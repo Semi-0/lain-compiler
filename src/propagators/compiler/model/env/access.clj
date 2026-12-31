@@ -4,6 +4,7 @@
             [propagators.compiler.model.env.index :as index]
             [propagators.infra.core :as core]
             [propagators.infra.datastructures.compound-object :as obj]
+            [propagators.infra.graph :as graph]
             [propagators.infra.gur :as gur]
             [propagators.infra.ids :as ids]
             [propagators.infra.install :as i]
@@ -52,6 +53,20 @@
           effect (follow g sym env-id out-id #{})
           [_ installed] (core/eval-activation-result {:effects [effect]} g)]
       [[(:id effect)] installed])))
+
+(defn reference-name
+  "Recover the lexical name even before a pending reference has a binding."
+  [network reference-id]
+  (let [g (net/net-graph network)
+        inputs #(graph/node-input-ids (get g %))
+        label #(prop/prop-name (net/network-env-lookup network %))]
+    (first (for [reader (inputs reference-id)
+                 :when (= :lexical-access/binding-reference (label reader))
+                 answer (inputs reader)
+                 route (inputs answer)
+                 :let [tag (label route)]
+                 :when (and (vector? tag) (= :lexical-access/route (first tag)))]
+             (second tag)))))
 
 (defn p:binding-reference
   "A writable reference to the canonical binding; preserve full cell evidence."

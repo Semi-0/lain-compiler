@@ -237,9 +237,13 @@
         result (:cell initial)
         append (fn [n source] (run (main/compile-source source frame {:net n}) []))
         pending (run initial [])
+        names (fn [n] (into #{} (keep #(env/reference-name n (:operator-id %)))
+                            (app/application-topologies n)))
         partial (append pending "(define bonus 6)")
         settled (append partial "(define later (network [x] (+ x 4)))")]
     (is (value/nothing? (net/network-cell-strongest pending result)))
+    (is (contains? (names pending) 'later))
+    (is (contains? (names settled) 'later))
     (is (value/nothing? (net/network-cell-strongest partial result)))
     (is (= 20 (net/network-cell-strongest settled result)))
     (is (value/nothing? (net/network-cell-strongest pending result)))))

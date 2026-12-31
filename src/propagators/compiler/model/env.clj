@@ -26,6 +26,7 @@
 
 (def p:lexical-access-local-first access/p:lexical-access-local-first)
 (def p:binding-value access/p:binding-value)
+(def reference-name access/reference-name)
 (def resolve-binding access/resolve-binding)
 (def resolve-binding-id access/resolve-binding-id)
 
