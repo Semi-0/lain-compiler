@@ -64,7 +64,17 @@
   (let [[name expression] operands]
     (when-not (and (= 2 (count operands)) (symbol? name))
       (parse-error "define expects a name and a value expression" {:operands operands}))
-    (ast/def* name (parse-form expression))))
+    (let [constructor (when (seq? expression) (first expression))]
+      (if (and (seq? constructor) (= 'hypo-net (first constructor)))
+        (let [[_ label] constructor]
+          (when-not (and (= 2 (count constructor)) (seq? label)
+                         (= 'quote (first label)) (= 2 (count label)) (symbol? (second label)))
+            (parse-error "hypo-net expects one quoted premise name" {:constructor constructor}))
+          ;; Alternatives share the target cell. Only a selected closure may
+          ;; write to it. Compile the body with the ordinary lexical rules.
+          (ast/app (ast/sym 'hypo-net) (ast/sym name) (parse-form label)
+                   (parse-functional-network (rest expression))))
+        (ast/def* name (parse-form expression))))))
 
 (defn- removed-form [form]
   (parse-error (str (first form) " was removed; use define, network, connections, and a body return")
