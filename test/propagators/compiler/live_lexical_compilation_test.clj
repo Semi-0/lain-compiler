@@ -3,7 +3,7 @@
             [propagators.compiler.cps-core :as compiler]
             [propagators.compiler.functional-network-test :as fixture]
             [propagators.compiler.model.env :as env]
-            [propagators.compiler.model.env.access :as access]
+            [propagators.infra.datastructures.compound-object :as obj]
             [propagators.infra.cells.value :as value]
             [propagators.infra.datastructures.tms.distributed :as tms]
             [propagators.infra.ids :as ids]
@@ -61,14 +61,16 @@
     (is (thrown-with-msg? clojure.lang.ExceptionInfo #"cannot parent itself"
                          (env/p:scope-frame id id)))))
 
-(deftest sibling-frames-share-parent-metadata-accessors
+(deftest sibling-frames-read-one-parent-descriptor
   (let [root (ids/new-node-id)
         left (ids/new-node-id) right (ids/new-node-id)
         declared (env/declare-root net/empty-net root [])
         left-frame (env/declare-child (:net declared) root left [])
-        right-frame (env/declare-child (:net left-frame) root right [])]
-    (is (= 1 (count (access/local-slot-ids (:net right-frame) :env/scope-chain root))))
-    (is (= 1 (count (access/local-slot-ids (:net right-frame) :env/depth root))))))
+        right-frame (env/declare-child (:net left-frame) root right [])
+        n (nb/run-propagators (:net right-frame) (mapcat :props [declared left-frame right-frame]))
+        source (obj/existing-slot-cell-id n [root env/frame-key] root)]
+    (is (ids/node-id? source))
+    (is (= {:parent-id nil :locals #{}} (net/network-cell-strongest n source)))))
 
 (deftest lookup-observes-a-slot-introduced-after-installation
   (let [root (ids/new-node-id) descriptor (ids/new-node-id) result (ids/new-node-id)
@@ -134,7 +136,7 @@
         after (fixture/wake (nb/seed-cell before (:cell compiled) 9) [(:cell compiled)])]
     (is (value/nothing? (net/network-cell-strongest before (:cell compiled))))
     (is (= 9 (net/network-cell-strongest after (:cell compiled))))
-    (is (= 4 (net/network-cell-strongest after (access/existing-binding-id after 'x root))))))
+    (is (= 4 (net/network-cell-strongest after (env/lexical-binding-id after 'x root))))))
 
 (deftest undefined-reference-and-late-definition-share-one-slot
   (is (= 5 (scalar "(let [] (define answer (+ bias 1)) (define bias 4) answer)"))))

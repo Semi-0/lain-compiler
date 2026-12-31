@@ -59,75 +59,12 @@ and is superseded by the fresh result above.
 This is a correctness receipt for the supported boundary, not a performance
 receipt. The chained-GUR benchmark remains outstanding.
 
-### Accepted lexical decision: one environment authority
+### One environment authority
 
-The compound environment topology is the only semantic authority for lexical
-names. Compiler state and network dictionaries must not hold an independent
-answer to “which binding does this name mean?”
-
-The working accessor inherited by `b4109c24` had one coherent input shape:
-
-```text
-compound frame
-  :env/local-bindings
-  :env/parent
-  symbol -> binding descriptor -> binding cell
-```
-
-`p:lexical-access-local-first` could therefore decide whether to read locally,
-wait for a declared-but-empty local, or continue to the parent by inspecting
-the frame itself. At that checkpoint the accessor primitive was tested, but
-general compiler symbol traversal and closure application had not yet been
-fully migrated to live environment cells.
-
-The current experiment split that authority:
-
-- `p:declare-canonical-local` records `symbol -> binding ID` only in
-  `lexical-topology-key`;
-- `compile-symbol` reads that dictionary and returns a unique address directly;
-- ambiguous or unknown lookup falls back to the compound-frame accessor;
-- the compound frame can declare the name in `:env/local-bindings` without
-  containing the named binding descriptor the accessor needs to read.
-
-That split is rejected. A binding that exists only in the dictionary can work
-through the compile-time fast path and still be invisible to delayed structural
-lookup. It also makes correctness depend on whether dictionary metadata
-survived a topology diff, closure activation, sub-environment execution, or
-runtime rebuild.
-
-The intended primitives are:
-
-```clojure
-p:declare-binding
-;; [env-id symbol binding-id] -> binding declaration topology
-
-p:lexical-access-local-first
-;; [symbol env-id binding-answer-id] -> nearest binding descriptor
-
-p:binding-value
-;; [binding-answer-id value-answer-id] -> raw binding value connection
-```
-
-`p:declare-binding` is a proposed name for the smallest declaration operation;
-it does not require a new datatype. It stores the symbol and binding descriptor
-in the compound frame. It must not eagerly construct a lexical lookup accessor.
-The accessor network is installed only when a lookup actually needs it.
-
-Compiler symbol traversal is the composition of selection and dereference. A
-known-address shortcut may be reintroduced only as a derived optimization of
-the same compound-frame declaration. Removing the shortcut or deleting its
-cache must not change semantics.
-
-`lexical-topology-key` may remain for graph labels, stable-ID receipts,
-profiling, and cached lookup indexes. Those entries are derived observations,
-not lexical facts. Reservation ownership may also remain compiler bookkeeping,
-but consuming a reservation must produce the compound-frame binding
-declaration before the name is considered bound.
-
-This decision does not restore reducer inheritance. Parent traversal remains a
-local-first structural accessor over fixed compound frames. Scope provenance
-remains an explicit accessor API rather than an envelope attached to every
-ordinary compiler symbol.
+The [frame migration](compiler-environment-api.md#slot-topology) gives
+structural readers and direct symbol compilation the same binding IDs.
+Tests compare both routes, write through the descriptor and check that
+two children sharing an owner still capture distinct values.
 
 ### Runtime boundary repair
 
@@ -278,30 +215,10 @@ supported.
 
 ### Fixed frames and topology lookup
 
-`p:scope-frame` declares parent, scope, chain, depth, and local-name topology.
-`p:lexical-access` is again the structural scoped frame walker;
-`p:reducer-lexical-access` is the explicit reducer API.
-
-Compiler symbol traversal now distinguishes four cases:
-
-1. a current unambiguous fixed address returns its canonical cell directly;
-2. a known-missing name in a compiler frame reserves one canonical free-input
-   cell;
-3. ambiguous or unknown topology composes local-first binding selection with
-   raw binding dereference;
-4. explicit scoped access remains separate and preserves source, chain,
-   binding address, and dependencies.
-
-The final symbol of a form therefore appears directly in `:cell` and
-`compiler/result` when it has a canonical address. No accessor is materialized
-and no ordinary propagator unwraps a scope value.
-
-This four-way traversal is the current experiment, not the accepted final
-authority model. Its dictionary-only canonical declaration is the exact seam
-to replace. The desired baseline always declares the binding in the compound
-frame and composes local-first selection with raw dereference; a direct result
-cell is then an optimization or compiler-level result syntax, not a second
-lexical representation.
+The nearest declared binding shadows ancestors before it receives a value.
+The index caches addresses of live declarations. A pending reference subscribes
+to the owner and can resolve a late local or parent. Inspect ancestry through
+the parent ID in each frame's metadata.
 
 ### Reservation lifecycle
 

@@ -448,7 +448,8 @@
         {:keys [parameters input-ids outputs]}
         (closure-call closure-info argument-ids result-id)
         frame-id (gur/stable-node-id [application-id :lexical-frame])
-        base (nb/begin (:network gur-context))
+        base (net/update-net-dict-entry (nb/begin (:network gur-context)) nb/buffer-key
+                                        assoc :defer-lexical-slots? true)
         compiled
         (-> (frame-topology base application-id lexical-env-id frame-id
                             parameters input-ids outputs result-id input-mode)
@@ -476,34 +477,17 @@
     gur-context invocation-ids result-id :inbound)
    gur-context result-id output-boundary))
 
-(defn- primitive-input-topology
-  [base application-id argument-ids]
-  (let [local-ids (mapv (partial local-input-id application-id)
-                        (range (count argument-ids)))
-        installers
-        (mapcat (fn [position outer-id local-id]
-                  [(boundary-installer application-id :inbound position
-                                       outer-id local-id)
-                   (boundary-installer application-id :outbound
-                                       [:argument position]
-                                       local-id outer-id)])
-                (range)
-                argument-ids
-                local-ids)]
-    (assoc (install-all base installers) :input-ids local-ids)))
-
 (defn primitive-application-effects
   [installer _declaration gur-context invocation-ids result-id]
   (let [{:keys [context-id argument-ids]} (invocation invocation-ids)
         application-id (:app-key gur-context)
         base (nb/begin (:network gur-context))
-        inbound (primitive-input-topology base application-id argument-ids)
+        ;; The installer consumes the caller's cells. The argument relations
+        ;; below already describe its ports to reflective readers.
         [installed primitive-props selected-output]
-        (installer (:net inbound) argument-ids result-id context-id)
-        primitive
-        {:net (nb/register-props installed (installed-prop-ids primitive-props))
-         :prop-ids (into (:prop-ids inbound)
-                         (installed-prop-ids primitive-props))}
+        (installer base argument-ids result-id context-id)
+        prop-ids (installed-prop-ids primitive-props)
+        primitive {:net (nb/register-props installed prop-ids) :prop-ids prop-ids}
         routed
         (cond
           (= selected-output result-id)

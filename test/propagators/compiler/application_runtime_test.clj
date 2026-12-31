@@ -115,3 +115,18 @@
         reactivated
         (nb/run-propagators complete (:props state))]
     (is (= (prop-count complete) (prop-count reactivated)))))
+
+(deftest primitive-application-keeps-the-reflected-argument-without-local-copies
+  (let [{:keys [state operator-id argument-id result-id]} (installed-application)
+        network (-> (nb/run-propagators (:net state) (:props state))
+                    (seed-and-run operator-id (test-callable))
+                    (seed-and-run argument-id 7))
+        topology (application/application-topology-for-result network result-id)
+        names (for [[_ entry] (net/net-env network) :when (prop/prop? entry)]
+                (prop/prop-name entry))]
+    (is (= 8 (net/network-cell-strongest network result-id)))
+    (is (= operator-id (:operator-id topology)))
+    (is (= [argument-id] (:argument-ids topology)))
+    (is (not-any? #{(application/boundary-name (:application-id topology) :inbound 0)
+                    (application/boundary-name (:application-id topology) :outbound [:argument 0])}
+                  names))))

@@ -95,71 +95,13 @@ network, or scheduler branch participates in readiness.
 
 ## Live compound environments
 
-Every compiler environment is a compound object stored in a normal cell.
-Canonical locals are declared as live slot topology:
+Applications give each lexical frame an identity. Its qualified slots live
+on the application owner. The declaration view emits those slots once when
+the application is installed. A primitive consumes the caller's argument
+cells directly, with argument positions recorded in the same topology.
 
-```clojure
-(env/p:declare-canonical-local 'x frame-id value-id)
-```
-
-The graph shape is:
-
-```clojure
-{:frame-env
- {:env/parent captured-env
-  :env/local-bindings '#{x}
-  'x {:value value-cell}}}
-```
-
-Imported host environments use `import-environment-topology`. Each imported
-slot points to a binding descriptor, and the descriptor points to the bound
-value cell:
-
-```text
-environment --slot(x)--> binding-slot
-binding-slot --slot(:value)--> binding-descriptor
-binding-descriptor --binding-id--> value-cell
-```
-
-Callers schedule every returned `:prop-id`, so later values refine the same
-environment topology.
-
-## Recursive lexical access
-
-Local-first lookup is itself a flat recursive declaration authored with
-`propagators.infra.install`:
-
-```clojure
-(-> ctx
-    (i/slot :env/local-bindings :local-names :frame)
-    (i/install :contains-local
-               (p:contains-binding? sym)
-               :local-names
-               :local-present)
-    (i/install :missing-local
-               (p:missing-binding? sym)
-               :local-names
-               :local-missing)
-    (i/when-named :local-binding
-                  :local-present
-                  (local-binding sym :frame :out))
-    (i/when-named :parent-frame
-                  :local-missing
-                  (parent-binding :frame :out)))
-```
-
-A declared local blocks parent traversal while its descriptor or value is
-unavailable. A definitely missing local recursively applies the same closure
-to the parent frame. Named availability gives each branch a stable identity,
-waits for `nothing` or contradiction, and declares its body once when usable.
-
-Compiler symbol evaluation remains two visible steps:
-
-```clojure
-(-> network
-    ((env/p:lexical-access-local-first sym environment-id binding-id))
-    ((env/p:binding-value binding-id value-id)))
-```
+See [the frame layout and live lookup rules](compiler-environment-api.md#slot-topology)
+for an example that reads a descriptor through the normal slot accessor.
 
 ## Inspection and compatibility
 

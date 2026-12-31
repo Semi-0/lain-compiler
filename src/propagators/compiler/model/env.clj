@@ -5,13 +5,8 @@
             [propagators.compiler.model.env.index :as index]
             [propagators.compiler.model.env.topology :as topology]))
 
-(def env-depth-key binding/env-depth-key)
-(def env-scope-key binding/env-scope-key)
-(def env-scope-chain-key binding/env-scope-chain-key)
-(def env-parent-key binding/env-parent-key)
-(def env-local-bindings-key binding/env-local-bindings-key)
-(def binding-value-key binding/binding-value-key)
-(def env-internal-keys binding/env-internal-keys)
+(def frame-key binding/frame-key)
+(def owner index/owner)
 
 (def cell-binding binding/cell-binding)
 (def cell-binding? binding/cell-binding?)
@@ -29,8 +24,6 @@
 (def binding-names index/binding-names)
 (def lexical-topology-effects index/lexical-topology-effects)
 
-(def lexical-access-declaration access/lexical-access-declaration)
-(def lexical-access-id access/lexical-access-id)
 (def p:lexical-access-local-first access/p:lexical-access-local-first)
 (def p:binding-value access/p:binding-value)
 (def resolve-binding access/resolve-binding)

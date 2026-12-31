@@ -23,7 +23,7 @@
 
 (defn- compile-accessed-symbol
   [state sym reference-id k]
-  (let [binding-id (access/lexical-answer-id (:env state) sym)
+  (let [binding-id (h/stable-node-id :lexical-access (:env state) sym)
         network (-> (:net state)
                     (nb/ensure-cell binding-id)
                     (nb/ensure-cell reference-id))
@@ -40,16 +40,17 @@
 (defn compile-symbol
   [_compile-k state expr k]
   (let [sym (ast/name expr)
-        existing-id (access/existing-binding-id (:net state) sym (:env state))
-        local-slot? (seq (access/local-slot-ids (:net state) sym (:env state)))
-        reference-id (or existing-id
-                         (h/stable-node-id :compiler-2 :binding (:env state) sym))
-        prepared (if (or existing-id local-slot?)
-                   state
-                   (-> state
-                       (update :net nb/ensure-cell reference-id)
-                       (declarations/reserve-fixed-local sym reference-id)))]
-    (compile-accessed-symbol prepared sym reference-id k)))
+        {:keys [status binding/id]} (env/lexical-binding-status (:net state) sym (:env state))
+        target (or id (h/stable-node-id :compiler-2 :binding (:env state) sym))]
+    (case status
+      :found (finish k (declarations/declare-operator-description
+                        (update state :net nb/ensure-cell id) (env/cell-binding id)
+                        (h/strongest-or-nothing (:net state) id)))
+      :missing (cps/continue k (-> state
+                                  (update :net nb/ensure-cell target)
+                                  (declarations/reserve-fixed-local sym target))
+                             (env/cell-binding target))
+      (compile-accessed-symbol state sym target k))))
 
 (defn compile-sequence
   [compile-k state expr k]
