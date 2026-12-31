@@ -46,10 +46,15 @@
       :found (finish k (declarations/declare-operator-description
                         (update state :net nb/ensure-cell id) (env/cell-binding id)
                         (h/strongest-or-nothing (:net state) id)))
-      :missing (cps/continue k (-> state
-                                  (update :net nb/ensure-cell target)
-                                  (declarations/reserve-fixed-local sym target))
-                             (env/cell-binding target))
+      :missing
+      (if (and (:application/caller state) (not= :definition-target (peek (:path state))))
+        ;; An application reading a free name must keep listening to its
+        ;; captured frame. Reserving a local here would shadow a later binding.
+        (compile-accessed-symbol state sym target k)
+        (cps/continue k (-> state
+                            (update :net nb/ensure-cell target)
+                            (declarations/reserve-fixed-local sym target))
+                      (env/cell-binding target)))
       (compile-accessed-symbol state sym target k))))
 
 (defn compile-sequence
