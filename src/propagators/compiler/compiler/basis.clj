@@ -730,6 +730,31 @@
                       {:arg-ids arg-ids})))
     [value-id condition-id out-id]))
 
+(defn selected-messages
+  "Only the selected branch can publish. Its condition and current value
+  contribute evidence together, even when the value is a literal."
+  [network condition-id arm then? out-id]
+  (let [read-value #(unwrap-compiler-value (net/network-cell-strongest network %))
+        condition (read-value condition-id)
+        guard (net/network-cell-content network condition-id)]
+    (cond
+      (or (value/unusable? condition) (not= then? (boolean condition))) []
+      (event/event-content? guard)
+      (let [selected (net/network-cell-content network arm)
+            result (read-value arm)
+            evidence (event/combined-evidence [guard selected])]
+        ;; A nested expression may still be catching up to the new input.
+        (when (and (not (value/unusable? result)) (event/compatible? [guard selected]))
+          [(message out-id
+                    (event/event-fact
+                     {:input-id out-id :source [:event/derived :conditional out-id]
+                      :timestamp {:guard (event/combined-evidence [guard])
+                                  :selected (event/combined-evidence [selected])}
+                      :evidence evidence :value result}))]))
+      (tms/distributed-value? guard)
+      (primitive-messages (fn [_ x] x) network [condition-id arm] out-id)
+      :else (forward-sync-messages network arm out-id))))
+
 (defn- switch-messages
   [network value-id condition-id out-id]
   (let [condition (unwrap-compiler-value

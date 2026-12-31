@@ -24,10 +24,13 @@
         body-result-id (env/binding-id binding)]
     (if (ids/node-id? body-result-id)
       (update (core/result (:net compiled)) :effects into
-              (returned-outputs/copy-output-boundary
-               nil
-               branch-key
-               body-result-id result-id))
+              (if-let [guard (:guard context)]
+                [(gur/declare-prop
+                  (gur/stable-node-id [branch-key body-result-id result-id])
+                  [:compiler-2/selected role] [guard body-result-id] [result-id]
+                  (fn [_ _ n]
+                    (h/selected-messages n guard body-result-id (= :then role) result-id)))]
+                (returned-outputs/copy-output-boundary nil branch-key body-result-id result-id)))
       (throw (ex-info "Conditional body must return a cell"
                       {:role role :binding binding})))))
 
@@ -39,10 +42,10 @@
      (branch-effects compile* context role body branch-key network result-id))))
 
 (defn- declare-branch
-  [compile* state role condition-id body result-id]
+  [compile* state role condition-id body result-id guard]
   (let [key [:compiler-2/conditional (:seed state) (:path state) role result-id]
         closure-id (gur/stable-node-id [key :body-closure])
-        callable (branch-callable compile* (lexical-context state) role body key)
+        callable (branch-callable compile* (assoc (lexical-context state) :guard guard) role body key)
         declaration {:effects [(gur/declare-cell closure-id)
                                (gur/apply-closure-effect closure-id [] result-id)]
                      :messages [(message closure-id callable)]}
@@ -56,7 +59,7 @@
   [compile* state condition-id body]
   (let [[prepared binding] (h/new-cell state :when-result)]
     [(declare-branch compile* prepared :body condition-id body
-                     (env/binding-id binding))
+                     (env/binding-id binding) nil)
      binding]))
 
 (defn install-when-topology
@@ -103,10 +106,10 @@
           {:keys [state then-id else-id]}
           (declare-boolean-gates prepared condition-id)
           with-then (declare-branch compile* state :then then-id
-                                    (first branches) result-id)]
+                                    (first branches) result-id condition-id)]
       [(if (= 2 (count branches))
          (declare-branch compile* with-then :else else-id
-                         (second branches) result-id)
+                         (second branches) result-id condition-id)
          with-then)
        binding])
     (throw (ex-info "Conditional requires one or two branches"
