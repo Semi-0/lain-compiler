@@ -48,7 +48,7 @@ Each version premise is `[client-id block-id version]`, so multiple clients can
 compile into the same environment without sharing premise identity. The client
 identity denotes the durable logical TUI client, not an individual socket
 connection. Each version owns one stable distributed-TMS premise-state cell. A block-specific
-Meander term rewrite wraps every application in an ordinary dependency term and
+term rewrite wraps every application in an ordinary dependency term and
 then delegates the transformed tree to the canonical CPS compiler. That term
 installs a named `:compiler-2/application-premise` propagator whose inputs are
 the raw application result and the relevant premise-state cells. It records the

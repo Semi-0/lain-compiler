@@ -641,7 +641,7 @@ Successful commits are idempotent by client-generated commit ID and append an
 immutable version record. The premise includes client identity, so different
 clients can share one environment without premise collisions.
 
-The block compiler is a local Meander term rewrite over canonical CPS:
+The block compiler rewrites terms by syntax tag before canonical CPS compilation.
 
 - ordinary applications are wrapped in a dependency-declaration term;
 - block-level definitions become stable versioned definition candidates;
