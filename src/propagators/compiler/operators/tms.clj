@@ -264,6 +264,33 @@
                 (core/eval-activation-result apply-effect with-gate)]
             [installed [(:id apply-effect) gate-id] real-output-id]))))}))
 
+(defn choice-id
+  "The input cell shared by all alternative definitions of one binding."
+  [target]
+  (h/stable-node-id :compiler-2/choice target))
+
+(defn- hypothetical-network []
+  (operator-value/propagator-operator
+   {:name 'hypo-net
+    :plan (fn [[target label closure :as args] out]
+            (when-not (= 3 (count args))
+              (throw (ex-info "Use (define f ((hypo-net 'label) [x] body))" {})))
+            {:inputs [(choice-id target) label closure] :outputs [target] :out-id out})
+    :activate
+    (fn [network [choice label-id closure-id] [target] _]
+      (let [read-value #(unwrap-compiler-value (h/strongest-or-nothing network %))
+            selected (read-value choice)
+            label (read-value label-id)
+            closure (read-value closure-id)]
+        (when (and (symbol? label) (= selected label)
+                   (application/compiler-callable? closure)
+                   (value/nothing? (h/strongest-or-nothing network target)))
+          ;; Reuse the normal premise gate. The target participates in the
+          ;; premise identity so two families can use the same local label.
+          [(message target (distributed-premise-closure-value
+                            closure-id (application/callable-declaration closure)
+                            [target label] 1))])))}))
+
 (defn distributed-premise-closure-operator []
   (operator-value/operator-closure
    {:name "distributed-premise-closure"
@@ -395,6 +422,7 @@
   [bindings]
   (into (vec bindings)
         [['tms-closure (tms-closure-operator)]
+         ['hypo-net (hypothetical-network)]
          ['premise-closure (distributed-premise-closure-operator)]
          ['distributed-premise-closure (distributed-premise-closure-operator)]
          ['premise-input (premise-input-operator)]
