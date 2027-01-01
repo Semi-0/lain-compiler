@@ -1,5 +1,6 @@
 (ns propagators.compiler.strict-primitive-test
   (:require [clojure.test :refer [deftest is]]
+            [propagators.compiler.compiler.basis :as basis]
             [propagators.compiler.cps-core :as compiler]
             [propagators.compiler.functional-network-test :as fixture]
             [propagators.compiler.operators.tms :as selector]
@@ -109,3 +110,30 @@
       (is (true? (strongest n goal)))
       (is (= #{[g 'ignore]} (premises n goal))))
     (is (value/nothing? (strongest root goal)))))
+
+(deftest empty-list-requires-a-known-end
+  (doseq [[source expected]
+          [["(empty-list? (list))" true]
+           ["(empty-list? (list 1))" false]
+           ["(empty-list? (cdr (list 1)))" true]
+           ["(empty-list? 42)" false]
+           ["(let-cell [out] (empty-list? (list) out) out)" true]
+           ["(let-cell [tail] (empty-list? (cons 1 tail)))" false]]]
+    (let [compiled (compiler/compile-source source)]
+      (is (= expected (strongest (fixture/run compiled) (:cell compiled))) source)))
+  (let [[n [tail done]] (example "(let-cell [tail]
+                                    (list tail (empty-list? (cdr (cons 1 tail)))))")]
+    (is (value/nothing? (strongest n done)))
+    (is (true? (strongest (publish n tail basis/list-empty-marker) done)))))
+
+(deftest empty-list-follows-supported-tail-changes
+  (let [[n [tail done]] (example "(let-cell [tail] (list tail (empty-list? tail)))")
+        supported (publish n tail (tms/distributed-input-update :a basis/list-empty-marker :end 1 tail))
+        withdrawn (publish supported tail (tms/distributed-premise-update :end 2 false))
+        complete (publish n tail (event/active-event tail tail 1 basis/list-empty-marker))
+        changed (publish complete tail (event/active-event tail tail 2 42))]
+    (is (true? (strongest supported done)))
+    (is (= #{:end} (premises supported done)))
+    (is (value/nothing? (strongest withdrawn done)))
+    (is (true? (event/reading (strongest complete done))))
+    (is (false? (event/reading (strongest changed done))))))

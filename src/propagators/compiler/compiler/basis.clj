@@ -706,6 +706,10 @@
   [network pred value-id out-id]
   (let [v (net/network-cell-strongest network value-id)]
     (cond
+      ;; Test the payload, keeping the support of a changing list tail.
+      (and (= pred :empty-list) (not (value/contradiction? v)))
+      (primitive-messages #(= list-empty-marker %) network [value-id] out-id)
+
       (value/nothing? v)
       []
 
@@ -798,6 +802,7 @@
     ['tms? (predicate-operator 'tms? :tms)]
     ['p:cons (cons-operator)]
     ['list (list-operator)]
+    ['empty-list? (predicate-operator 'empty-list? :empty-list)]
     ['p:slot (slot-operator)]
     ['p:car (accessor-operator "p:car" :car)]
     ['p:cdr (accessor-operator "p:cdr" :cdr)]
