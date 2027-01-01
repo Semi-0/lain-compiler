@@ -8,6 +8,7 @@
             [propagators.compiler.model.operator-value :as operator-value]
             [propagators.compiler.operators.block-premise :as premise]
             [propagators.infra.datastructures.dependency :as dependency]
+            [propagators.infra.datastructures.event :as event]
             [propagators.infra.datastructures.tms.distributed :as tms]
             [propagators.compiler.lowering.declaration-effects :as core]
             [propagators.infra.message :refer [message]]
@@ -145,7 +146,8 @@
     (when-not (or (value/unusable? premise) (value/unusable? epoch))
       (let [field (net/network-cell-content network private-output-id)
             update
-            (if (value/nothing? (net/network-cell-strongest network private-output-id))
+            (if (and (value/nothing? (net/network-cell-strongest network private-output-id))
+                     (not (event/event-content? field)))
               (tms/distributed-state-update
                (into [field (tms/distributed-premise-update premise epoch true)]
                      (map #(net/network-cell-content network %)) input-ids))

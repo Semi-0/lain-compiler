@@ -280,28 +280,12 @@
                                   (behavior/strongest-value v))
     :else v))
 
-(defn- unwrap-event-current
-  [v]
-  (cond
-    (event/event-projection? v)
-    (let [values (vals (event/active-values v))]
-      (cond
-        (empty? values) value/nothing
-        (apply = values) (first values)
-        :else value/contradiction))
-
-    (or (event/event-content? v)
-        (event/event-fact? v))
-    (unwrap-event-current (event/strongest-value v))
-
-    :else v))
-
 (defn- unwrap-compiler-value
   [v]
   (-> v
       tms/distributed-base-value
       dependency/unwrap
-      unwrap-event-current
+      event/reading
       unwrap-behavior-current))
 
 (declare dependency-sources)
@@ -316,54 +300,64 @@
       (or (tms/distributed-result-update claim-id result* arg-contents)
           result*))))
 
-(defn- event-lift-message
-  [claim-id f arg-contents bases]
-  (when-let [update (event/lift claim-id f arg-contents bases)]
-    (when-not (value/nothing? update)
-      update)))
+(defn- supported-conflict [claim-id args previous]
+  (let [owner (tms/distributed-result-update claim-id true args)]
+    (tms/distributed-projection-update claim-id owner value/contradiction previous)))
+
+(defn- temporal-result [network out-id f args contents bases claim-id supported?]
+  ;; The same node observes the signal across changes of premise support.
+  ;; Only the surrounding claim, not the clock, belongs to a support set.
+  (when-let [delta (event/lift [:compiler-2/primitive out-id #{}] f contents bases)]
+    (when-not (value/nothing? delta)
+      (if supported?
+        (let [previous (net/network-cell-content network out-id)
+              claim (get (tms/distributed-slots previous) (tms/claim-slot-key claim-id))
+              history (event/merge-content (if claim (tms/claim-value claim) value/nothing) delta)]
+          (if (value/contradiction? history)
+            (supported-conflict claim-id args previous)
+            (tms/distributed-result-update claim-id history args)))
+        delta))))
 
 (defn- primitive-messages
   [f current-net arg-ids out-id]
-  (let [arg-values (mapv #(net/network-cell-strongest current-net %) arg-ids)
-        arg-contents (mapv #(net/network-cell-content current-net %) arg-ids)
-        bases (mapv unwrap-compiler-value arg-values)
-        support-version (->> arg-contents
-                             (filter tms/distributed-value?)
-                             (mapcat tms/distributed-supports)
-                             (map (juxt tms/support-premise tms/support-source tms/support-kind-value))
-                             set)
-        claim-id [:compiler-2/primitive out-id support-version]]
+  (let [values (mapv #(net/network-cell-strongest current-net %) arg-ids)
+        args (mapv #(net/network-cell-content current-net %) arg-ids)
+        bases (mapv unwrap-compiler-value values)
+        support (->> args
+                     (filter tms/distributed-value?)
+                     (mapcat tms/distributed-supports)
+                     (map (juxt tms/support-premise tms/support-source tms/support-kind-value))
+                     set)
+        claim-id [:compiler-2/primitive out-id support]
+        contents (if (seq support)
+                   (mapv #(if (tms/distributed-projection? %2) (tms/distributed-base-value %2) %1)
+                         args values)
+                   args)]
     (cond
-      ;; An input that has never arrived cannot retract a previous event.
-      (some value/nothing? arg-contents) []
+      (some value/nothing? args) []
 
-      (some value/contradiction? bases)
-      (if (seq support-version)
-        (let [owner (tms/distributed-result-update claim-id true arg-contents)
-              previous (net/network-cell-content current-net out-id)]
-          [(message out-id (tms/distributed-projection-update
-                            claim-id owner value/contradiction previous))])
-        (mapv #(message out-id %) (filter value/contradiction? arg-contents)))
+      ;; A temporal disagreement must stay retractable. A permanent
+      ;; contradiction or a withdrawn premise is handled by its own layer.
+      (and (some value/contradiction? bases)
+           (some true? (map #(and (value/contradiction? %1)
+                                  (not (event/event-protocol-value? %2)))
+                            values args)))
+      (if (seq support)
+        [(message out-id (supported-conflict claim-id args (net/network-cell-content current-net out-id)))]
+        (mapv #(message out-id %) (filter value/contradiction? args)))
 
-      (some #(or (event/event-content? %)
-                 (event/event-fact? %)
-                 (event/event-projection? %))
-            arg-contents)
-      (if-let [update (event-lift-message claim-id f arg-contents bases)]
-        [(message out-id update)]
-        [])
+      (and (some value/nothing? bases)
+           (some true? (map #(and (value/nothing? %1)
+                                  (not (event/event-protocol-value? %2)))
+                            bases contents)))
+      (when-let [update (tms/distributed-state-update args)] [(message out-id update)])
 
-      (some value/nothing? bases)
-      (if-let [update (tms/distributed-state-update arg-contents)]
-        [(message out-id update)]
-        [])
+      (some event/event-protocol-value? contents)
+      (when-let [v (temporal-result current-net out-id f args contents bases claim-id (seq support))]
+        [(message out-id v)])
 
       :else
-      [(message out-id
-                (wrap-primitive-result claim-id
-                                       (apply f bases)
-                                       arg-values
-                                       arg-contents))])))
+      [(message out-id (wrap-primitive-result claim-id (apply f bases) values args))])))
 
 (defn primitive-operator
   "Compile-2-local primitive wrapper that waits for partial inputs."
@@ -477,6 +471,7 @@
       (tms/distributed-forward-update content)
 
       (or (value/contradiction? content)
+          (event/event-content? content)
           ((requiring-resolve 'propagators.infra.datastructures.behavior/behavior-value?) content))
       content
 
@@ -550,40 +545,90 @@
                       {:arg-ids arg-ids})))
     [value-id condition-id out-id]))
 
+(defn- signal [content strongest]
+  (if (tms/distributed-projection? strongest)
+    (tms/distributed-base-value strongest)
+    content))
+
+(defn- versions [raw]
+  (when (tms/distributed-value? raw)
+    (:tms/premises (tms/tms-view (tms/distributed-slots raw)))))
+
+(defn- branch-supports [raw states]
+  (when states
+    (for [s (tms/distributed-supports raw)]
+      (assoc (tms/support-data s) :support/epoch
+             (some-> (get states (tms/support-premise s)) tms/epoch)))))
+
+(defn- selection [out-id condition guard raw selected result]
+  (let [inputs [guard selected]
+        gate-states (versions condition)
+        arm-states (versions raw)
+        claims (set (concat (mapcat event/supports inputs)
+                            (branch-supports condition gate-states)
+                            (branch-supports raw arm-states)))
+        pending? (or (value/nothing? result) (not (event/compatible? inputs)))
+        evidence (into (event/combined-evidence inputs)
+                       (filter :timestamp) (value/contradiction-provenance result))]
+    ;; A new guard revision supersedes the whole previous selection.
+    ;; At the same revision an arm can become available or conflict.
+    [(message out-id
+              (event/event-fact
+               {:input-id out-id :source [:event/derived :conditional out-id]
+                :timestamp {:condition (update-vals (or gate-states {}) tms/epoch)
+                            :guard (event/stamps (event/latest-facts guard))
+                            :premises (update-vals (or arm-states {}) tms/epoch)
+                            :rejected (if (value/contradiction? selected) 1 0)
+                            :selected (event/stamps (event/latest-facts selected))
+                            :valid (if pending? 0 1)}
+                :source-state (if pending? event/retracted-state event/active-state)
+                :evidence evidence :supports claims :value (when-not pending? result)}))]))
+
+(defn unavailable-guard
+  "Withdraw a versioned selection even before either arm exists.
+  Ordinary, unversioned guards wait for usable data."
+  [network condition-id out-id has-else?]
+  (let [strongest (net/network-cell-strongest network condition-id)
+        current (unwrap-compiler-value strongest)
+        current (if (and (not has-else?) (false? current)) value/nothing current)]
+    (when (value/unusable? current)
+      (let [raw (net/network-cell-content network condition-id)
+            guard (signal raw strongest)]
+        (cond
+          (or (event/event-protocol-value? guard)
+              (and (tms/distributed-value? raw)
+                   (some #(and (tms/claim? %) (event/event-protocol-value? (tms/claim-value %)))
+                         (vals (tms/distributed-slots raw)))))
+          (selection out-id raw guard nil nil current)
+          (tms/distributed-value? raw)
+          (when-let [state (tms/distributed-state-update [raw])] [(message out-id state)]))))))
+
 (defn selected-messages
-  "Only the selected branch can publish. Its condition and current value
-  contribute evidence together, even when the value is a literal."
+  "Publish only the selected branch, with the current guard and arm evidence."
   [network condition-id arm then? out-id]
-  (let [read-value #(unwrap-compiler-value (net/network-cell-strongest network %))
-        condition (read-value condition-id)
-        guard (net/network-cell-content network condition-id)]
-    (cond
-      (value/unusable? condition)
-      (when-let [state (tms/distributed-state-update [guard])]
-        [(message out-id state)])
-      (not= then? (boolean condition)) []
-      (event/event-content? guard)
-      (let [selected (net/network-cell-content network arm)
-            result (read-value arm)
-            evidence (event/combined-evidence [guard selected])]
-        ;; A nested expression may still be catching up to the new input.
-        (when (and (not (value/unusable? result)) (event/compatible? [guard selected]))
-          [(message out-id
-                    (event/event-fact
-                     {:input-id out-id :source [:event/derived :conditional out-id]
-                      :timestamp {:guard (event/combined-evidence [guard])
-                                  :selected (event/combined-evidence [selected])}
-                      :evidence evidence :value result}))]))
-      (tms/distributed-value? guard)
-      (primitive-messages (fn [_ x] x) network [condition-id arm] out-id)
-      :else (forward-sync-messages network arm out-id))))
+  (let [strongest (net/network-cell-strongest network condition-id)
+        condition (unwrap-compiler-value strongest)]
+    (when (and (not (value/unusable? condition)) (= then? (boolean condition)))
+      (let [raw (net/network-cell-content network condition-id)
+            guard (signal raw strongest)]
+        (cond
+          (event/event-protocol-value? guard)
+          (let [v (net/network-cell-strongest network arm)
+                content (net/network-cell-content network arm)]
+            (selection out-id raw guard content (signal content v) (unwrap-compiler-value v)))
+          (tms/distributed-value? raw)
+          (primitive-messages (fn [_ x] x) network [condition-id arm] out-id)
+          :else (forward-sync-messages network arm out-id))))))
 
 (defn- switch-messages
   [network value-id condition-id out-id]
   (let [condition (unwrap-compiler-value
                    (net/network-cell-strongest network condition-id))]
     (cond
-      (value/contradiction? condition) [(message out-id value/contradiction)]
+      (value/contradiction? condition)
+      ;; Only a permanent conflict may poison a one-time branch gate.
+      (when (value/contradiction? (net/network-cell-content network condition-id))
+        [(message out-id value/contradiction)])
       (value/unusable? condition) []
       condition (forward-sync-messages network value-id out-id)
       :else [])))
@@ -620,18 +665,12 @@
                       condition (unwrap-compiler-value
                                  (net/network-cell-strongest current-net
                                                             condition-id))]
-                  (cond
-                    (value/contradiction? condition)
-                    [(message out-id value/contradiction)]
-
-                    (value/unusable? condition)
-                    []
-
-                    condition
-                    (forward-sync-messages current-net then-id out-id)
-
-                    :else
-                    (forward-sync-messages current-net else-id out-id))))}))
+                  (if (value/unusable? condition)
+                    (or (unavailable-guard current-net condition-id out-id true)
+                        (when (value/contradiction? condition)
+                          [(message out-id value/contradiction)]))
+                    (selected-messages current-net condition-id (if condition then-id else-id)
+                                       (boolean condition) out-id))))}))
 
 (defn branch-operator []
   (operator-value/propagator-operator

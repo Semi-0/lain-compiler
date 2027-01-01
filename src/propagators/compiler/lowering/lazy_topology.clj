@@ -70,22 +70,23 @@
                               body))
 
 (defn- gate-effect
-  [state role operator input-ids output-id]
+  [state role operator input-ids output-id & [result-id has-else?]]
   (let [activate (operator-value/operator-activate operator)]
     (gur/declare-prop
      (h/node-id state role) [:compiler-2/conditional role]
-     input-ids [output-id]
+     input-ids (cond-> [output-id] result-id (conj result-id))
      (fn [_ _ network]
-       (activate network (:context-id state) input-ids output-id)))))
+       (cond-> (activate network (:context-id state) input-ids output-id)
+         result-id (into (h/unavailable-guard network (first input-ids) result-id has-else?)))))))
 
 (defn- declare-boolean-gates
-  [state condition-id]
+  [state condition-id result-id has-else?]
   (let [true-id (h/node-id state :if-true)
         negated-id (h/node-id state :if-negated)
         then-id (h/node-id state :if-then-ready)
         else-id (h/node-id state :if-else-ready)
         gates [(gate-effect state :if-not (h/primitive-operator not)
-                            [condition-id] negated-id)
+                            [condition-id] negated-id result-id has-else?)
                (gate-effect state :if-then-gate (h/switch-operator)
                             [true-id condition-id] then-id)
                (gate-effect state :if-else-gate (h/switch-operator)
@@ -104,7 +105,7 @@
     (let [[prepared binding] (h/new-cell state :if-result)
           result-id (env/binding-id binding)
           {:keys [state then-id else-id]}
-          (declare-boolean-gates prepared condition-id)
+          (declare-boolean-gates prepared condition-id result-id (= 2 (count branches)))
           with-then (declare-branch compile* state :then then-id
                                     (first branches) result-id condition-id)]
       [(if (= 2 (count branches))
