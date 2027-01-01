@@ -267,3 +267,55 @@
     (is (= (net/net-graph activated) (net/net-graph repeated)))
     (is (= (set (keys (net/net-env activated)))
            (set (keys (net/net-env repeated)))))))
+
+(deftest late-readers-can-demand-successive-fibonacci-tails
+  ;; The guide requests increasingly long prefixes, then revisits a shorter one.
+  ;; Delay those reads so the cons has already published its empty tail port.
+  (let [compiled
+        (compiler/compile-source
+         "(let-cell [go]
+            (define fibonacci
+              (network [a b]
+                (let-cell [more]
+                  (when more
+                    (-> (fibonacci b (+ a b)) more))
+                  (cons a more))))
+
+            (define numbers (fibonacci 0 1))
+
+            (define show-first
+              (network [n xs]
+                (cond [(<= n 0) \"\"
+                       (= n 1) (car xs)
+                       else (when (car (cdr xs))
+                              (str (car xs) \" \" (show-first (- n 1) (cdr xs))))])))
+
+            (list go numbers (car numbers)
+                  (when go (car (cdr numbers)))
+                  (when go (show-first 5 numbers))
+                  (when go (show-first 8 numbers))
+                  (when go (show-first 3 numbers))))")
+        initial (fixture/run compiled)
+        [go numbers head & pending] (fixture/list-ids initial (:cell compiled))
+        tail (obj/existing-slot-cell-id initial :cdr numbers)
+        opened (fixture/wake (nb/seed-cell initial go true) [go])
+        repeated (fixture/wake opened [go])]
+    (is (= 0 (net/network-cell-strongest initial head)))
+    (is (value/nothing? (net/network-cell-strongest initial tail)))
+    (is (every? value/nothing? (map #(net/network-cell-strongest initial %) pending)))
+    (is (obj/accessor-network? (net/network-cell-strongest opened tail)))
+    (is (= [1 "0 1 1 2 3" "0 1 1 2 3 5 8 13" "0 1 1"]
+           (mapv #(net/network-cell-strongest opened %) pending)))
+    (is (= (net/net-graph opened) (net/net-graph repeated)))))
+
+(deftest late-readers-can-demand-an-unfilled-named-field
+  (let [compiled (compiler/compile-source
+                  "(let-cell [go more xs]
+                     (when more (-> (list 42) more))
+                     (p:slot 'tail more xs)
+                     (list go more (when go (car (p:slot 'tail xs)))))")
+        initial (fixture/run compiled)
+        [go more answer] (fixture/list-ids initial (:cell compiled))
+        opened (fixture/wake (nb/seed-cell initial go true) [go])]
+    (is (value/nothing? (net/network-cell-strongest initial more)))
+    (is (= 42 (net/network-cell-strongest opened answer)))))

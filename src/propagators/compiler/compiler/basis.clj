@@ -217,13 +217,18 @@
       :output-selector (fn [args out] (if (= (count args) bind-arity) (last args) out))
       :install
       (fn [network args out]
-        (let [{:keys [key field collection read?]} (plan network args out)]
+        (let [{:keys [key field collection read?]} (plan network args out)
+              result (if read? out collection)
+              slot (when (and read? (not (value/unusable? key)))
+                     (obj/existing-slot-cell-id network key collection field))]
           (cond
-            (value/unusable? key) [network [] (if read? out collection)]
-            read? (let [[id props n] (obj/install-slot-access network key collection field)]
-                    [n props id])
+            (value/unusable? key) [network [] result]
+            ;; Reusing an existing port copies values outward only. Until the
+            ;; field is known, let nested reads send demand back through p:slot.
+            (and slot (not (value/nothing? (net/network-cell-strongest network slot))))
+            [network [] slot]
             :else (let [[id n] ((obj/p:slot key field collection) network)]
-                    [n [id] collection]))))
+                    [n [id] result]))))
       :activate
       (fn [network _context-id args out]
         (let [{:keys [key field collection]} (plan network args out)]
