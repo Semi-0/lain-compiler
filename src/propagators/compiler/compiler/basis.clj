@@ -13,9 +13,7 @@
             [propagators.infra.datastructures.compound-object.network-slot :as network-slot]
             [propagators.infra.datastructures.dependency :as dependency]
             [propagators.infra.datastructures.event :as event]
-            [propagators.infra.datastructures.scope-source :as scope-source]
             [propagators.infra.datastructures.tms.distributed :as tms]
-            [propagators.infra.gur :as gur]
             [propagators.infra.ids :as ids]
             [propagators.infra.layered :as layered]
             [propagators.infra.message :refer [message]]
@@ -197,236 +195,57 @@
       (list-application-effects network arg-ids out-id))
     :compiler-operands list-compiler-operands}))
 
-(defn- concrete-copy-activation
-  [[source-id] [target-id] network]
-  [(message target-id (net/network-cell-content network source-id))])
-
-(defn- live-accessor-link-effects
-  [network slot-key value-id collection]
-  (vec
-   (mapcat
-    (fn [parent-id]
-      (cond
-        (= parent-id value-id)
-        []
-
-        (not (ids/node-id? parent-id))
-        []
-
-        (not (contains? (net/net-env network) parent-id))
-        []
-
-        :else
-        [(gur/declare-prop
-          (stable-node-id :compiler-2 :live-accessor-link
-                          slot-key parent-id value-id :inbound)
-          [parent-id]
-          [value-id]
-          (prop/concrete-propagator concrete-copy-activation))]))
-    (obj/accessor-parent-ids collection slot-key))))
-
-(defn- live-accessor-activation
-  [slot-key value-id collection-id]
-  (prop/concrete-propagator
-   (fn [_inputs _outputs network]
-     (let [collection
-           (-> network
-               (net/network-cell-strongest collection-id)
-               obj/as-accessor-network)]
-       (cond
-         (value/contradiction? collection)
-         []
-
-         :else
-         {:effects
-          (live-accessor-link-effects network slot-key value-id collection)})))))
-
-(defn- install-live-accessor
-  [network slot-key installer value-id collection-id result-id]
-  (let [[slot-prop with-slot]
-        ((installer value-id collection-id) network)
-        watcher-id
-        (stable-node-id :compiler-2 :live-accessor
-                        slot-key value-id collection-id)
-        [watcher-prop installed]
-        ((prop/construct-propagator
-          watcher-id
-          [:compiler-2/live-accessor slot-key]
-          (live-accessor-activation slot-key value-id collection-id)
-          [collection-id]
-          [])
-         with-slot)]
-    [installed [slot-prop watcher-prop] result-id]))
-
-(defn- accessor-plan
-  [name arg-ids out-id]
-  (let [arguments (vec arg-ids)]
-    (case (count arguments)
-      1 {:value-id out-id
-         :collection-id (first arguments)
-         :result-id out-id}
-      2 {:value-id (first arguments)
-         :collection-id (second arguments)
-         :result-id (second arguments)}
-      (throw
-       (ex-info (str name " expects collection or value+collection")
-                {:arg-ids arguments})))))
-
-(defn- concrete-copy-activation
-  [[source-id] [target-id] network]
-  [(message target-id (net/network-cell-content network source-id))])
-
-(defn- live-accessor-link-effects
-  [network slot-key value-id collection]
-  (vec
-   (mapcat
-    (fn [parent-id]
-      (cond
-        (= parent-id value-id)
-        []
-
-        (not (ids/node-id? parent-id))
-        []
-
-        (not (contains? (net/net-env network) parent-id))
-        []
-
-        :else
-        [(gur/declare-prop
-          (stable-node-id :compiler-2 :live-accessor-link
-                          slot-key parent-id value-id :inbound)
-          [parent-id]
-          [value-id]
-          (prop/concrete-propagator concrete-copy-activation))]))
-    (obj/accessor-parent-ids collection slot-key))))
-
-(defn- live-accessor-activation
-  [slot-key value-id collection-id]
-  (prop/concrete-propagator
-   (fn [_inputs _outputs network]
-     (let [collection
-           (-> network
-               (net/network-cell-strongest collection-id)
-               obj/as-accessor-network)]
-       (cond
-         (value/contradiction? collection)
-         []
-
-         :else
-         {:effects
-          (live-accessor-link-effects network slot-key value-id collection)})))))
-
-(defn- install-live-accessor
-  [network slot-key installer value-id collection-id result-id]
-  (let [[slot-prop with-slot]
-        ((installer value-id collection-id) network)
-        watcher-id
-        (stable-node-id :compiler-2 :live-accessor
-                        slot-key value-id collection-id)
-        [watcher-prop installed]
-        ((prop/construct-propagator
-          watcher-id
-          [:compiler-2/live-accessor slot-key]
-          (live-accessor-activation slot-key value-id collection-id)
-          [collection-id]
-          [])
-         with-slot)]
-    [installed [slot-prop watcher-prop] result-id]))
-
-(defn- accessor-plan
-  [name arg-ids out-id]
-  (let [arguments (vec arg-ids)]
-    (case (count arguments)
-      1 {:value-id out-id
-         :collection-id (first arguments)
-         :result-id out-id}
-      2 {:value-id (first arguments)
-         :collection-id (second arguments)
-         :result-id (second arguments)}
-      (throw
-       (ex-info (str name " expects collection or value+collection")
-                {:arg-ids arguments})))))
-
 (defn- accessor-operator
-  [slot-key installer name]
-  (operator-value/operator-closure
-   {:name name
-    :output-selector
-    (fn [arg-ids fallback-id]
-      (cond
-        (= 2 (count arg-ids))
-        (second (vec arg-ids))
-
-        :else
-        fallback-id))
-    :install
-    (fn [network arg-ids out-id]
-      (let [{:keys [value-id collection-id result-id]}
-            (accessor-plan name arg-ids out-id)]
-        (install-live-accessor network slot-key installer
-                               value-id collection-id result-id)))
-    :activate
-    (fn [network _context-id arg-ids out-id]
-      (let [{:keys [value-id collection-id]}
-            (accessor-plan name arg-ids out-id)]
-        (slot-messages slot-key value-id collection-id network)))}))
-
-(defn- slot-key-messages
-  [network slot-key-id value-id collection-id]
-  (let [slot-key (net/network-cell-strongest network slot-key-id)]
-    (cond
-      (value/nothing? slot-key) []
-      (value/contradiction? slot-key) [(message value-id value/contradiction)
-                                       (message collection-id value/contradiction)]
-      :else (slot-messages slot-key value-id collection-id network))))
+  "car and cdr are ordinary slot accessors with a fixed key. All three use
+  the same live wiring so no raw member copy can escape premise tracking."
+  [name fixed-key]
+  (let [bind-arity (if fixed-key 2 3)
+        plan (fn [network args out]
+               (let [args (vec args)
+                     read? (= (count args) (dec bind-arity))]
+                 (when-not (or read? (= (count args) bind-arity))
+                   (throw (ex-info (if fixed-key
+                                     (str name " expects collection or value+collection")
+                                     "p:slot expects key+collection or key+value+collection")
+                                   {:arg-ids args})))
+                 {:key (or fixed-key (net/network-cell-strongest network (first args)))
+                  :field (if read? out (peek (pop args)))
+                  :collection (peek args)
+                  :read? read?}))]
+    (operator-value/operator-closure
+     {:name name
+      :output-selector (fn [args out] (if (= (count args) bind-arity) (last args) out))
+      :install
+      (fn [network args out]
+        (let [{:keys [key field collection read?]} (plan network args out)
+              result (if read? out collection)
+              slot (when (and read? (not (value/unusable? key)))
+                     (obj/existing-slot-cell-id network key collection field))]
+          (cond
+            (value/unusable? key) [network [] result]
+            ;; Reusing an existing port copies values outward only. Until the
+            ;; field is known, let nested reads send demand back through p:slot.
+            (and slot (not (value/nothing? (net/network-cell-strongest network slot))))
+            [network [] slot]
+            :else (let [[id n] ((obj/p:slot key field collection) network)]
+                    [n [id] result]))))
+      :activate
+      (fn [network _context-id args out]
+        (let [{:keys [key field collection]} (plan network args out)]
+          (cond
+            (value/nothing? key) []
+            (value/contradiction? key) [(message field value/contradiction)
+                                        (message collection value/contradiction)]
+            :else (slot-messages key field collection network))))})))
 
 (defn slot-operator
   "Generic compiler-2 `p:slot`.
 
-  `(p:slot k coll)` reads slot `k` into the expression result.
-  `(p:slot k value coll)` connects `value` and `coll` bidirectionally."
+  `(p:slot 'field coll)` reads a symbol-keyed field into the expression result.
+  `(p:slot 'field value coll)` connects the cell and field bidirectionally.
+  Existing compound protocols may use other key values."
   []
-  (letfn [(plan [arg-ids out-id]
-            (let [arg-ids (vec arg-ids)
-                  [slot-key-id value-id collection-id result-id read?]
-                  (case (count arg-ids)
-                    2 [(first arg-ids) out-id (second arg-ids) out-id true]
-                    3 [(first arg-ids) (second arg-ids) (nth arg-ids 2) (nth arg-ids 2) false]
-                    (throw (ex-info "p:slot expects key+collection or key+value+collection"
-                                    {:arg-ids arg-ids})))]
-              {:slot-key-id slot-key-id
-               :value-id value-id
-               :collection-id collection-id
-               :result-id result-id
-               :read? read?}))]
-    (operator-value/operator-closure
-     {:name 'p:slot
-      :output-selector (fn [arg-ids fallback-id]
-                         (if (= 3 (count arg-ids))
-                           (nth (vec arg-ids) 2)
-                           fallback-id))
-      :install (fn [network arg-ids out-id]
-                 (let [{:keys [slot-key-id value-id collection-id result-id read?]}
-                       (plan arg-ids out-id)
-                       slot-key (net/network-cell-strongest network slot-key-id)]
-                   (if (value/unusable? slot-key)
-                     [network [] result-id]
-                     (if read?
-                       (let [[cell-id prop-ids network']
-                             (obj/install-slot-access network
-                                                      slot-key
-                                                      collection-id
-                                                      value-id)]
-                         [network' prop-ids cell-id])
-                       (let [[id network'] ((obj/p:slot slot-key
-                                                       value-id
-                                                       collection-id)
-                                            network)]
-                         [network' [id] result-id])))))
-      :activate (fn [network _context-id arg-ids out-id]
-                  (let [{:keys [slot-key-id value-id collection-id]}
-                        (plan arg-ids out-id)]
-                    (slot-key-messages network slot-key-id value-id collection-id)))})))
+  (accessor-operator 'p:slot nil))
 
 (defn contextual-operator?
   [operator]
@@ -461,29 +280,12 @@
                                   (behavior/strongest-value v))
     :else v))
 
-(defn- unwrap-event-current
-  [v]
-  (cond
-    (event/event-projection? v)
-    (let [values (vals (event/active-values v))]
-      (cond
-        (empty? values) value/nothing
-        (apply = values) (first values)
-        :else value/contradiction))
-
-    (or (event/event-content? v)
-        (event/event-fact? v))
-    (unwrap-event-current (event/strongest-value v))
-
-    :else v))
-
 (defn- unwrap-compiler-value
   [v]
   (-> v
-      scope-source/unwrap
       tms/distributed-base-value
       dependency/unwrap
-      unwrap-event-current
+      event/reading
       unwrap-behavior-current))
 
 (declare dependency-sources)
@@ -498,53 +300,64 @@
       (or (tms/distributed-result-update claim-id result* arg-contents)
           result*))))
 
-(defn- event-lift-message
-  [claim-id f arg-contents bases]
-  (when-let [update (event/lift claim-id f arg-contents bases)]
-    (when-not (value/nothing? update)
-      update)))
+(defn- supported-conflict [claim-id args previous]
+  (let [owner (tms/distributed-result-update claim-id true args)]
+    (tms/distributed-projection-update claim-id owner value/contradiction previous)))
+
+(defn- temporal-result [network out-id f args contents bases claim-id supported?]
+  ;; The same node observes the signal across changes of premise support.
+  ;; Only the surrounding claim, not the clock, belongs to a support set.
+  (when-let [delta (event/lift [:compiler-2/primitive out-id #{}] f contents bases)]
+    (when-not (value/nothing? delta)
+      (if supported?
+        (let [previous (net/network-cell-content network out-id)
+              claim (get (tms/distributed-slots previous) (tms/claim-slot-key claim-id))
+              history (event/merge-content (if claim (tms/claim-value claim) value/nothing) delta)]
+          (if (value/contradiction? history)
+            (supported-conflict claim-id args previous)
+            (tms/distributed-result-update claim-id history args)))
+        delta))))
 
 (defn- primitive-messages
   [f current-net arg-ids out-id]
-  (let [arg-values (mapv #(net/network-cell-strongest current-net %) arg-ids)
-        arg-contents (mapv #(net/network-cell-content current-net %) arg-ids)
-        bases (mapv unwrap-compiler-value arg-values)
-        support-version
-        (->> arg-contents
-             (filter tms/distributed-value?)
-             (mapcat tms/distributed-supports)
-             (map (fn [support]
-                     [(tms/premise support)
-                      (tms/support-source support)
-                     (tms/support-kind-value support)]))
-             set)
-        claim-id [:compiler-2/primitive out-id support-version]]
+  (let [values (mapv #(net/network-cell-strongest current-net %) arg-ids)
+        args (mapv #(net/network-cell-content current-net %) arg-ids)
+        bases (mapv unwrap-compiler-value values)
+        support (->> args
+                     (filter tms/distributed-value?)
+                     (mapcat tms/distributed-supports)
+                     (map (juxt tms/support-premise tms/support-source tms/support-kind-value))
+                     set)
+        claim-id [:compiler-2/primitive out-id support]
+        contents (if (seq support)
+                   (mapv #(if (tms/distributed-projection? %2) (tms/distributed-base-value %2) %1)
+                         args values)
+                   args)]
     (cond
-      (some value/contradiction? bases)
-      []
+      (some value/nothing? args) []
 
-      (some value/contradiction? arg-contents)
-      []
+      ;; A temporal disagreement must stay retractable. A permanent
+      ;; contradiction or a withdrawn premise is handled by its own layer.
+      (and (some value/contradiction? bases)
+           (some true? (map #(and (value/contradiction? %1)
+                                  (not (event/event-protocol-value? %2)))
+                            values args)))
+      (if (seq support)
+        [(message out-id (supported-conflict claim-id args (net/network-cell-content current-net out-id)))]
+        (mapv #(message out-id %) (filter value/contradiction? args)))
 
-      (some #(or (event/event-content? %)
-                 (event/event-fact? %)
-                 (event/event-projection? %))
-            arg-contents)
-      (if-let [update (event-lift-message claim-id f arg-contents bases)]
-        [(message out-id update)]
-        [])
+      (and (some value/nothing? bases)
+           (some true? (map #(and (value/nothing? %1)
+                                  (not (event/event-protocol-value? %2)))
+                            bases contents)))
+      (when-let [update (tms/distributed-state-update args)] [(message out-id update)])
 
-      (some value/nothing? bases)
-      (if-let [update (tms/distributed-state-update arg-contents)]
-        [(message out-id update)]
-        [])
+      (some event/event-protocol-value? contents)
+      (when-let [v (temporal-result current-net out-id f args contents bases claim-id (seq support))]
+        [(message out-id v)])
 
       :else
-      [(message out-id
-                (wrap-primitive-result claim-id
-                                       (apply f bases)
-                                       arg-values
-                                       arg-contents))])))
+      [(message out-id (wrap-primitive-result claim-id (apply f bases) values args))])))
 
 (defn primitive-operator
   "Compile-2-local primitive wrapper that waits for partial inputs."
@@ -556,10 +369,9 @@
 
 (defn- dependency-sources
   [v]
-  (let [scope-unwrapped (scope-source/unwrap v)]
-    (if (dependency/dependency-value? scope-unwrapped)
-      (dependency/sources scope-unwrapped)
-      #{})))
+  (if (dependency/dependency-value? v)
+    (dependency/sources v)
+    #{}))
 
 (defn contextual-primitive-operator
   "Primitive wrapper that reads the implicit compiler-2 context cell and emits
@@ -658,8 +470,9 @@
       (tms/distributed-value? content)
       (tms/distributed-forward-update content)
 
-      ((requiring-resolve 'propagators.infra.datastructures.behavior/behavior-value?)
-       content)
+      (or (value/contradiction? content)
+          (event/event-content? content)
+          ((requiring-resolve 'propagators.infra.datastructures.behavior/behavior-value?) content))
       content
 
       (not (value/unusable? strongest))
@@ -732,12 +545,90 @@
                       {:arg-ids arg-ids})))
     [value-id condition-id out-id]))
 
+(defn- signal [content strongest]
+  (if (tms/distributed-projection? strongest)
+    (tms/distributed-base-value strongest)
+    content))
+
+(defn- versions [raw]
+  (when (tms/distributed-value? raw)
+    (:tms/premises (tms/tms-view (tms/distributed-slots raw)))))
+
+(defn- branch-supports [raw states]
+  (when states
+    (for [s (tms/distributed-supports raw)]
+      (assoc (tms/support-data s) :support/epoch
+             (some-> (get states (tms/support-premise s)) tms/epoch)))))
+
+(defn- selection [out-id condition guard raw selected result]
+  (let [inputs [guard selected]
+        gate-states (versions condition)
+        arm-states (versions raw)
+        claims (set (concat (mapcat event/supports inputs)
+                            (branch-supports condition gate-states)
+                            (branch-supports raw arm-states)))
+        pending? (or (value/nothing? result) (not (event/compatible? inputs)))
+        evidence (into (event/combined-evidence inputs)
+                       (filter :timestamp) (value/contradiction-provenance result))]
+    ;; A new guard revision supersedes the whole previous selection.
+    ;; At the same revision an arm can become available or conflict.
+    [(message out-id
+              (event/event-fact
+               {:input-id out-id :source [:event/derived :conditional out-id]
+                :timestamp {:condition (update-vals (or gate-states {}) tms/epoch)
+                            :guard (event/stamps (event/latest-facts guard))
+                            :premises (update-vals (or arm-states {}) tms/epoch)
+                            :rejected (if (value/contradiction? selected) 1 0)
+                            :selected (event/stamps (event/latest-facts selected))
+                            :valid (if pending? 0 1)}
+                :source-state (if pending? event/retracted-state event/active-state)
+                :evidence evidence :supports claims :value (when-not pending? result)}))]))
+
+(defn unavailable-guard
+  "Withdraw a versioned selection even before either arm exists.
+  Ordinary, unversioned guards wait for usable data."
+  [network condition-id out-id has-else?]
+  (let [strongest (net/network-cell-strongest network condition-id)
+        current (unwrap-compiler-value strongest)
+        current (if (and (not has-else?) (false? current)) value/nothing current)]
+    (when (value/unusable? current)
+      (let [raw (net/network-cell-content network condition-id)
+            guard (signal raw strongest)]
+        (cond
+          (or (event/event-protocol-value? guard)
+              (and (tms/distributed-value? raw)
+                   (some #(and (tms/claim? %) (event/event-protocol-value? (tms/claim-value %)))
+                         (vals (tms/distributed-slots raw)))))
+          (selection out-id raw guard nil nil current)
+          (tms/distributed-value? raw)
+          (when-let [state (tms/distributed-state-update [raw])] [(message out-id state)]))))))
+
+(defn selected-messages
+  "Publish only the selected branch, with the current guard and arm evidence."
+  [network condition-id arm then? out-id]
+  (let [strongest (net/network-cell-strongest network condition-id)
+        condition (unwrap-compiler-value strongest)]
+    (when (and (not (value/unusable? condition)) (= then? (boolean condition)))
+      (let [raw (net/network-cell-content network condition-id)
+            guard (signal raw strongest)]
+        (cond
+          (event/event-protocol-value? guard)
+          (let [v (net/network-cell-strongest network arm)
+                content (net/network-cell-content network arm)]
+            (selection out-id raw guard content (signal content v) (unwrap-compiler-value v)))
+          (tms/distributed-value? raw)
+          (primitive-messages (fn [_ x] x) network [condition-id arm] out-id)
+          :else (forward-sync-messages network arm out-id))))))
+
 (defn- switch-messages
   [network value-id condition-id out-id]
   (let [condition (unwrap-compiler-value
                    (net/network-cell-strongest network condition-id))]
     (cond
-      (value/contradiction? condition) [(message out-id value/contradiction)]
+      (value/contradiction? condition)
+      ;; Only a permanent conflict may poison a one-time branch gate.
+      (when (value/contradiction? (net/network-cell-content network condition-id))
+        [(message out-id value/contradiction)])
       (value/unusable? condition) []
       condition (forward-sync-messages network value-id out-id)
       :else [])))
@@ -774,18 +665,12 @@
                       condition (unwrap-compiler-value
                                  (net/network-cell-strongest current-net
                                                             condition-id))]
-                  (cond
-                    (value/contradiction? condition)
-                    [(message out-id value/contradiction)]
-
-                    (value/unusable? condition)
-                    []
-
-                    condition
-                    (forward-sync-messages current-net then-id out-id)
-
-                    :else
-                    (forward-sync-messages current-net else-id out-id))))}))
+                  (if (value/unusable? condition)
+                    (or (unavailable-guard current-net condition-id out-id true)
+                        (when (value/contradiction? condition)
+                          [(message out-id value/contradiction)]))
+                    (selected-messages current-net condition-id (if condition then-id else-id)
+                                       (boolean condition) out-id))))}))
 
 (defn branch-operator []
   (operator-value/propagator-operator
@@ -918,11 +803,11 @@
     ['p:cons (cons-operator)]
     ['list (list-operator)]
     ['p:slot (slot-operator)]
-    ['p:car (accessor-operator :car obj/p:car "p:car")]
-    ['p:cdr (accessor-operator :cdr obj/p:cdr "p:cdr")]
+    ['p:car (accessor-operator "p:car" :car)]
+    ['p:cdr (accessor-operator "p:cdr" :cdr)]
     ['cons (cons-operator)]
-    ['car (accessor-operator :car obj/p:car "car")]
-    ['cdr (accessor-operator :cdr obj/p:cdr "cdr")]
+    ['car (accessor-operator "car" :car)]
+    ['cdr (accessor-operator "cdr" :cdr)]
     ['call-graph (call-graph/call-graph-operator)]
     ['p:call-graph (call-graph/call-graph-operator)]
     ['execute-sub-env (execute-sub-env-operator)]

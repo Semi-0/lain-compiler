@@ -1,8 +1,10 @@
 (ns propagators.compiler.model.env.access
   (:require [propagators.infra.cells.value :as value]
             [propagators.compiler.model.env.binding :as binding]
+            [propagators.compiler.model.env.index :as index]
             [propagators.infra.core :as core]
             [propagators.infra.datastructures.compound-object :as obj]
+            [propagators.infra.graph :as graph]
             [propagators.infra.gur :as gur]
             [propagators.infra.ids :as ids]
             [propagators.infra.install :as i]
@@ -13,147 +15,6 @@
             [propagators.infra.runner :as runner]
             [propagators.infra.stdlib.prop :as stdlib-prop]))
 
-(defn- declared-slot-ids
-  [network sym frame-id]
-  (set (keep (fn [id]
-                          (let [name (prop/prop-name (net/network-lookup-propagator network id))]
-                            (when (and (vector? name) (= 4 (count name))
-                                       (= [:lexical-access/slot sym] (subvec name 0 2))
-                                       (= frame-id (nth name 3)))
-                              (nth name 2))))
-             (nb/neighbor-propagator-ids network frame-id))))
-
-(defn local-slot-ids
-  "Outer endpoints of a slot declaration, including unfilled slots."
-  [network sym frame-id]
-  (let [declared (declared-slot-ids network sym frame-id)]
-    (if (seq declared)
-      declared
-      (into (set (keys (get (obj/slot-declarations-for network frame-id) sym)))
-            (when-let [id (obj/existing-slot-cell-id network sym frame-id)] [id])))))
-
-(defn- reserved-local? [network sym frame-id]
-  (some (fn [id]
-          (let [names (net/network-cell-strongest network id)]
-            (and (set? names) (contains? names sym))))
-        (local-slot-ids network binding/env-local-bindings-key frame-id)))
-
-(defn- declared-local? [network sym frame-id frame]
-  (or (obj/accessor-source-slot-present? frame sym)
-      (seq (declared-slot-ids network sym frame-id))
-      (let [names (obj/accessor-source-slot-value frame binding/env-local-bindings-key)]
-        (and (set? names) (contains? names sym)))))
-
-(defn- p:local-slot-gates [sym]
-  (fn [frame-id local-id parent-id]
-    (prop/construct-propagator
-     (binding/stable-node-id :local-slot-gate sym frame-id local-id parent-id)
-     [:lexical-access/local-slot sym]
-     (fn [_ _ network]
-       (let [candidate (net/network-cell-strongest network frame-id)]
-         (if (value/unusable? candidate)
-           []
-           (let [frame (obj/as-accessor-network candidate)
-                 target (if (declared-local? network sym frame-id frame) local-id parent-id)]
-             [(message target true)]))))
-     [frame-id] [local-id parent-id])))
-
-(defn- local-binding [sym frame out]
-  (fn [ctx]
-    (-> ctx
-        (i/slot sym :binding-slot frame)
-        (i/slot binding/binding-value-key :binding :binding-slot)
-        (i/copy :binding out))))
-
-(defn- existing-local-binding [network sym frame-id out-id]
-  (let [slots (local-slot-ids network sym frame-id)
-        descriptors (set (mapcat #(local-slot-ids network binding/binding-value-key %) slots))]
-    (when (= 1 (count descriptors))
-      (-> (i/context network [:compiler-2 :local-access sym frame-id out-id])
-          (i/$ {:descriptor (first descriptors) :out out-id})
-          (i/copy :descriptor :out)))))
-
-(defn lexical-answer-id [environment-id sym]
-  (binding/stable-node-id :compiler-2 :lexical-access environment-id sym :binding))
-
-(defn- parent-binding [sym parent-id frame out]
-  (fn [ctx]
-    (let [parent-context (if parent-id
-                           (i/$ ctx {:parent parent-id})
-                           (i/slot ctx binding/env-parent-key :parent frame))
-          answer-id (lexical-answer-id (i/cell-id parent-context :parent) sym)]
-      (-> parent-context
-          (i/$ {:parent-answer answer-id})
-          (i/recur [:parent] :parent-answer)
-          (i/copy :parent-answer out)))))
-
-(defn lexical-access-declaration [sym]
-  (gur/recursive-declaration
-   (symbol (str "compiler-2-lexical-access-" sym))
-   (fn [ctx [frame-id] out-id]
-     (let [parents (local-slot-ids (:net ctx) binding/env-parent-key frame-id)
-           parent-id (when (= 1 (count parents)) (first parents))]
-      (if-let [local (existing-local-binding (:net ctx) sym frame-id out-id)]
-       local
-       (-> ctx
-         (i/$ {:frame frame-id :out out-id})
-         (i/install :local-or-parent (p:local-slot-gates sym)
-                    :frame :local-present :local-missing)
-         (i/when-named :local-binding :local-present
-                       (local-binding sym :frame :out))
-         (i/when-named :parent-frame :local-missing
-                       (parent-binding sym parent-id :frame :out))))))))
-
-(defn lexical-access-id [sym]
-  (gur/stable-node-id [:compiler-2 :lexical-access sym]))
-
-(defn- ensure-closure [network sym closure-id]
-  (let [candidate (net/network-cell-strongest network closure-id)]
-    (cond
-      (value/nothing? candidate)
-      (nb/seed-cell network closure-id (lexical-access-declaration sym))
-      (gur/recursive-closure? candidate) network
-      (value/contradiction? candidate) network
-      :else
-      (throw (ex-info "Lexical access closure cell contains an unsupported value"
-                      {:symbol sym :closure-id closure-id :value candidate})))))
-
-(defn p:lexical-access-local-first [sym env-id out-id]
-  (fn [network]
-    (if (seq (local-slot-ids network sym env-id))
-      (let [ctx (or (existing-local-binding network sym env-id out-id)
-                    (-> (i/context network [:compiler-2 :local-access sym env-id out-id])
-                        (i/$ {:frame env-id :out out-id})
-                        ((local-binding sym :frame :out))))
-            result (i/result ctx)
-            [_ installed] (core/eval-activation-result result network)]
-        [(mapv :id (filter #(= :network/declare-propagator (:op %)) (:effects result))) installed])
-      (let [closure-id (lexical-access-id sym)
-          prepared (reduce nb/ensure-cell network [closure-id env-id out-id])
-          seeded (ensure-closure prepared sym closure-id)
-          effect (gur/apply-closure-effect closure-id [env-id] out-id)
-          [_ installed] (core/eval-activation-result effect seeded)]
-        [[(:id effect)] installed]))))
-
-(defn existing-binding-id
-  "Inspect declared slot endpoints, never the lexical address index."
-  [network sym environment-id]
-  (loop [frame-id environment-id seen #{}]
-    (if (contains? seen frame-id)
-      (throw (ex-info "Lexical environment has a cyclic parent" {:environment frame-id}))
-      (let [slots (local-slot-ids network sym frame-id)
-            descriptors (mapcat #(local-slot-ids network binding/binding-value-key %) slots)
-            bindings (set (keep #(some-> (net/network-cell-strongest network %) binding/binding-id)
-                                descriptors))]
-        (if (seq slots)
-          (when (= 1 (count bindings)) (first bindings))
-          (if (reserved-local? network sym frame-id)
-            nil
-            (let [parents (local-slot-ids network binding/env-parent-key frame-id)]
-              (if (= 1 (count parents))
-                (recur (first parents) (conj seen frame-id))
-                nil))))))))
-
 (defn- reference-copy [scope source target]
   (gur/declare-prop
    (binding/stable-node-id scope source target)
@@ -162,6 +23,50 @@
    (fn [_ _ network]
      (let [content (net/network-cell-content network source)]
        (if (value/nothing? content) [] [(message target content)])))))
+
+(defn- follow [network sym frame out seen]
+  (when (seen frame)
+    (throw (ex-info "Cyclic lexical environment" {:frame frame})))
+  (let [owner (index/owner network frame)
+        key [:lexical-access frame sym out]
+        activate
+        (fn [_ _ g]
+          (let [{:keys [parent-id locals]} (index/frame-info g frame)
+                object (obj/as-accessor-network (net/network-cell-strongest g owner))
+                descriptors (obj/accessor-parent-ids object [frame sym])
+                local (when-not (seq descriptors) (index/local-binding-id g frame sym))]
+            (cond
+              (seq descriptors)
+              {:effects (mapv #(reference-copy key % out) descriptors)}
+              local [(message out (binding/cell-binding local))]
+              (and parent-id (not (contains? locals sym)))
+              {:effects [(follow g sym parent-id out (conj seen frame))]}
+              :else [])))]
+    ;; A read must not create a missing slot. Keep observing the owner for a
+    ;; newly declared local, even after an ancestor has supplied an answer.
+    (gur/declare-prop (binding/stable-node-id key) [:lexical-access/route sym]
+                      [owner] [out] activate)))
+
+(defn p:lexical-access-local-first [sym env-id out-id]
+  (fn [network]
+    (let [g (reduce nb/ensure-cell network [env-id out-id])
+          effect (follow g sym env-id out-id #{})
+          [_ installed] (core/eval-activation-result {:effects [effect]} g)]
+      [[(:id effect)] installed])))
+
+(defn reference-name
+  "Recover the lexical name even before a pending reference has a binding."
+  [network reference-id]
+  (let [g (net/net-graph network)
+        inputs #(graph/node-input-ids (get g %))
+        label #(prop/prop-name (net/network-env-lookup network %))]
+    (first (for [reader (inputs reference-id)
+                 :when (= :lexical-access/binding-reference (label reader))
+                 answer (inputs reader)
+                 route (inputs answer)
+                 :let [tag (label route)]
+                 :when (and (vector? tag) (= :lexical-access/route (first tag)))]
+             (second tag)))))
 
 (defn p:binding-reference
   "A writable reference to the canonical binding; preserve full cell evidence."
@@ -209,9 +114,9 @@
   (when-not (ids/node-id? environment-id)
     (throw (ex-info "Compiler environment must be a live environment cell"
                     {:environment environment-id})))
-  (if-let [id (existing-binding-id network sym environment-id)]
+  (if-let [id (index/lexical-binding-id network sym environment-id)]
     (binding/cell-binding id)
-    (let [answer-id (lexical-answer-id environment-id sym)
+    (let [answer-id (binding/stable-node-id :resolve-binding environment-id sym)
           [props installed]
           ((p:lexical-access-local-first sym environment-id answer-id)
            (nb/ensure-cell network answer-id))
@@ -221,6 +126,6 @@
       (when-not (value/unusable? answer) answer))))
 
 (defn resolve-binding-id [network environment-id sym]
-  (or (existing-binding-id network sym environment-id)
+  (or (index/lexical-binding-id network sym environment-id)
       (some-> (resolve-binding network environment-id sym)
               binding/binding-id)))

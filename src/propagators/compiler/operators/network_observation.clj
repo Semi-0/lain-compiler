@@ -193,9 +193,9 @@
          (:net outputs-topology)
          scope
          out-id
-         [(value-slot :node/id id)
-          (cell-slot :node/inputs inputs-id)
-          (cell-slot :node/outputs outputs-id)])]
+         [(value-slot 'node/id id)
+          (cell-slot 'node/inputs inputs-id)
+          (cell-slot 'node/outputs outputs-id)])]
     {:net (:net record-topology)
      :props
      (into
@@ -210,7 +210,7 @@
    [:node-info out-id]
    out-id
    (mapv (fn [[slot-key value]]
-           (value-slot slot-key value))
+           (value-slot (symbol slot-key) value))
          (sort-by (comp pr-str first) info))))
 
 (defn- observation-effects

@@ -73,8 +73,7 @@
                   [source-id] [target-id]
                   (fn [_ _ network]
                     (let [content (net/network-cell-content network source-id)]
-                      (if (value/unusable? content)
-                        []
+                      (when-not (value/nothing? content)
                         [(message target-id content)]))))]
         result {:effects effects
                 :messages [(message receipt-id

@@ -17,20 +17,25 @@
     (net/network-cell-strongest (fixture/run compiled) (:cell compiled))))
 
 (deftest all-handler-results-are-cells
-  (doseq [source ["nil" "42" "+" "missing" "(define missing)"
+  (doseq [source ["nil" "42" "+" "missing"
                   "(define answer 42)" "(network () 42)" "(+ 2 3)"
                   "(let [x 42] x)" "(let-cell [x] x)" "(when missing 42)"]]
     (is (ids/node-id? (:cell (compiler/compile-source source))))))
 
-(deftest literal-nil-is-not-an-omitted-definition
+(deftest define-requires-a-value-expression
+  (is (thrown-with-msg? clojure.lang.ExceptionInfo #"define expects a name and a value expression"
+                        (compiler/compile-source "(define x)")))
+  (is (thrown-with-msg? clojure.lang.ExceptionInfo #"define expects a name and a value expression"
+                        (compiler/compile-form '(define x))))
+  (is (thrown-with-msg? clojure.lang.ExceptionInfo #"define expects a name and a value expression"
+                        (compiler/compile-program '[(define y 1) (network [] (define x))])))
   (is (= :literal (ast/type (ast/body (compiler/parse-form '(define x nil))))))
-  (is (nil? (ast/body (compiler/parse-form '(define x)))))
   (is (nil? (evaluate "(let [] (define x nil) x)")))
-  (is (value/nothing? (evaluate "(let [] (define x) x)"))))
+  (is (value/nothing? (evaluate "(let-cell [x] x)"))))
 
 (deftest define-refines-the-existing-cell
   (is (= 42 (evaluate "(let-cell [x] (define x 42) x)")))
-  (is (= 42 (evaluate "(let [] (define x) (define x 42) x)")))
+  (is (= 42 (evaluate "(let [] (define x (let-cell [port] port)) (define x 42) x)")))
   (is (value/contradiction? (evaluate "(let [] (define x 1) (define x 2) x)"))))
 
 (deftest let-supplies-explicit-shadowing

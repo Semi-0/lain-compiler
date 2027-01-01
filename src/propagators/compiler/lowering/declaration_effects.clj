@@ -1,6 +1,6 @@
 (ns propagators.compiler.lowering.declaration-effects
   "Immutable effect recording at compiler declaration boundaries."
-  (:require [propagators.compiler.model.env :as env]
+  (:require [propagators.compiler.model.env.index :as env]
             [propagators.infra.cells.cell :as cell]
             [propagators.infra.cells.value :as value]
             [propagators.infra.core :as core]

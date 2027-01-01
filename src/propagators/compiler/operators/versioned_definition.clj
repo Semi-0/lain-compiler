@@ -62,7 +62,8 @@
 
 (defn- explicit-context [definition-id version network lexical-env explicit]
   (when explicit
-    (let [premise-id (form-value network lexical-env (:premise-form explicit))
+    (let [premise-id (premise/source-premise-id
+                      (form-value network lexical-env (:premise-form explicit)))
           epoch (form-value network lexical-env (:epoch-form explicit))]
       (when (and premise-id (number? epoch))
         {:premise/id premise-id

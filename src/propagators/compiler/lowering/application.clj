@@ -5,6 +5,7 @@
             [propagators.compiler.model.env :as env]
             [propagators.compiler.lowering.returned-outputs :as returned-outputs]
             [propagators.compiler.lowering.declaration-effects :as core]
+            [propagators.infra.datastructures.tms.distributed :as tms]
             [propagators.infra.gur :as gur]
             [propagators.infra.ids :as ids]
             [propagators.infra.message :refer [message]]
@@ -70,19 +71,23 @@
 
 (defn compiler-callable?
   [candidate]
-  (and (gur/recursive-closure? candidate)
-       (true? (get candidate compiler-callable-key))
-       (contains? candidate declaration-id-key)
-       (contains? candidate captured-environment-key)))
+  (let [candidate (tms/distributed-base-value candidate)]
+    (and (gur/recursive-closure? candidate)
+         (true? (get candidate compiler-callable-key))
+         (contains? candidate declaration-id-key)
+         (contains? candidate captured-environment-key))))
 
 (defn callable-declaration
   [candidate]
-  (cond
-    (compiler-callable? candidate)
-    (get candidate declaration-key value/nothing)
-
-    :else
+  (if (compiler-callable? candidate)
+    (get (tms/distributed-base-value candidate) declaration-key value/nothing)
     candidate))
+
+(defn apply-closure-effect
+  "Resolve an active callable without disconnecting the operator cell."
+  [operator-id invocation-ids result-id]
+  (gur/apply-closure-effect operator-id invocation-ids result-id
+                            tms/distributed-base-value))
 
 (defn- application-relation-key?
   [key]
@@ -179,18 +184,59 @@
      (boundary-name application-id direction position)
      (fn [_inputs _outputs network]
        (let [content (net/network-cell-content network source-id)]
-         (if (value/unusable? content)
-           []
+         (when-not (value/nothing? content)
            [(message target-id content)])))
      [source-id]
      [target-id])))
 
+(defn- supported-activation
+  "Keep the operator and its result live. Withdrawing either premise retracts
+  the claim without disposing of the installed frame or its captured cells."
+  [name [operator-id expected] source-id target-id]
+  (fn [_ _ network]
+    (let [operator (tms/distributed-base-value (net/network-cell-strongest network operator-id))
+          owner (net/network-cell-content network operator-id)
+          result (net/network-cell-content network source-id)]
+      (when (and (not (value/unusable? operator)) (not= expected operator))
+        (throw (ex-info (str "Cannot replace the callable of an installed frame. "
+                             "Use a fresh application or world.")
+                        {:operator-id operator-id :result-id target-id})))
+      (when-let [update (if (value/nothing? operator)
+                          (tms/distributed-state-update [owner result])
+                          (tms/distributed-projection-update
+                           name owner (if (value/contradiction? operator) operator result)
+                           (net/network-cell-content network target-id)))]
+        [(message target-id update)]))))
+
+(defn- project-supported-output
+  "Return routes can write back to a caller's input. Apply the same support
+  before any enclosing output projection, including versioned definitions."
+  [[operator-id :as support] project context scope source target]
+  (let [port (gur/stable-node-id [scope :supported-port])]
+    (into [(gur/declare-cell port)
+           (gur/declare-prop
+            (gur/stable-node-id [scope :supported-output])
+            [:compiler-2/boundary scope source port]
+            [operator-id source] [port] (supported-activation scope support source port))]
+          (project context scope port target))))
+
 (defn- boundary-installer
-  [application-id direction position source-id target-id]
-  (fn [network]
-    (((concrete-boundary application-id direction position)
-      source-id target-id)
-     (reduce nb/ensure-cell network [source-id target-id]))))
+  ([application-id direction position source-id target-id]
+   (boundary-installer application-id direction position source-id target-id nil))
+  ([application-id direction position source-id target-id support]
+   (fn [network]
+     (let [install (if support
+                     (let [name (boundary-name application-id direction position)]
+                       (prop/construct-propagator
+                        name (supported-activation name support source-id target-id)
+                        [(first support) source-id] [target-id]))
+                     ((concrete-boundary application-id direction position)
+                      source-id target-id))]
+       (install (reduce nb/ensure-cell network [source-id target-id]))))))
+
+(defn- operator-support [{:keys [operator closure-id]}]
+  (when (tms/distributed-projection? operator)
+    [closure-id (tms/distributed-base-value operator)]))
 
 (defn- installed-prop-ids
   [installed]
@@ -316,20 +362,20 @@
    input-ids))
 
 (defn- output-installers
-  [application-id frame-id outputs result-id]
+  [application-id frame-id outputs result-id support]
   (mapcat
    (fn [position {:keys [name outer-id result?]}]
      (let [local-id (local-output-id application-id position)
            external
            [(env/p:declare-canonical-local name frame-id local-id)
             (boundary-installer application-id :outbound position
-                                local-id outer-id)]
+                                local-id outer-id support)]
            result-route
            (cond
              (and result? (not= outer-id result-id))
              [(boundary-installer application-id :outbound
                                   [:result position]
-                                  local-id result-id)]
+                                  local-id result-id support)]
 
              :else
              [])]
@@ -339,7 +385,7 @@
 
 (defn- frame-topology
   [network application-id lexical-env-id frame-id parameters input-ids
-   outputs result-id input-mode]
+   outputs result-id input-mode support]
   (install-all
    network
    (concat
@@ -348,7 +394,7 @@
       frame-id
       (into (vec parameters) (mapv :name outputs)))]
     (input-installers application-id frame-id parameters input-ids input-mode)
-    (output-installers application-id frame-id outputs result-id))))
+    (output-installers application-id frame-id outputs result-id support))))
 
 (defn- compile-body
   [topology compile* caller-id frame-id context-id declaration-id closure-info]
@@ -442,16 +488,17 @@
 
 (defn- declare-closure-effects
   [compile* declaration-id lexical-env-id closure-info
-   gur-context invocation-ids result-id input-mode]
+   gur-context invocation-ids result-id input-mode support]
   (let [{:keys [context-id argument-ids]} (invocation invocation-ids)
         application-id (:app-key gur-context)
         {:keys [parameters input-ids outputs]}
         (closure-call closure-info argument-ids result-id)
         frame-id (gur/stable-node-id [application-id :lexical-frame])
-        base (nb/begin (:network gur-context))
+        base (net/update-net-dict-entry (nb/begin (:network gur-context)) nb/buffer-key
+                                        assoc :defer-lexical-slots? true)
         compiled
         (-> (frame-topology base application-id lexical-env-id frame-id
-                            parameters input-ids outputs result-id input-mode)
+                            parameters input-ids outputs result-id input-mode support)
             (compile-body compile* (:closure-id gur-context)
                           frame-id context-id
                           declaration-id closure-info)
@@ -470,40 +517,32 @@
 (defn closure-application-effects
   [compile* declaration-id lexical-env-id closure-info
    gur-context invocation-ids result-id output-boundary]
-  (returned-outputs/register-application-return
-   (declare-closure-effects
-    compile* declaration-id lexical-env-id closure-info
-    gur-context invocation-ids result-id :inbound)
-   gur-context result-id output-boundary))
-
-(defn- primitive-input-topology
-  [base application-id argument-ids]
-  (let [local-ids (mapv (partial local-input-id application-id)
-                        (range (count argument-ids)))
-        installers
-        (mapcat (fn [position outer-id local-id]
-                  [(boundary-installer application-id :inbound position
-                                       outer-id local-id)
-                   (boundary-installer application-id :outbound
-                                       [:argument position]
-                                       local-id outer-id)])
-                (range)
-                argument-ids
-                local-ids)]
-    (assoc (install-all base installers) :input-ids local-ids)))
+  (let [support (operator-support gur-context)]
+    (returned-outputs/register-application-return
+     (declare-closure-effects
+      compile* declaration-id lexical-env-id closure-info
+      gur-context invocation-ids result-id :inbound support)
+     gur-context result-id
+     (if support
+       (partial project-supported-output support output-boundary)
+       output-boundary))))
 
 (defn primitive-application-effects
   [installer _declaration gur-context invocation-ids result-id]
   (let [{:keys [context-id argument-ids]} (invocation invocation-ids)
         application-id (:app-key gur-context)
-        base (nb/begin (:network gur-context))
-        inbound (primitive-input-topology base application-id argument-ids)
+        support (operator-support gur-context)
+        private-id (if support
+                     (gur/stable-node-id [application-id :primitive-result])
+                     result-id)
+        base (cond-> (nb/begin (:network gur-context))
+               support (nb/ensure-cell private-id))
+        ;; The installer consumes the caller's cells. The argument relations
+        ;; below already describe its ports to reflective readers.
         [installed primitive-props selected-output]
-        (installer (:net inbound) argument-ids result-id context-id)
-        primitive
-        {:net (nb/register-props installed (installed-prop-ids primitive-props))
-         :prop-ids (into (:prop-ids inbound)
-                         (installed-prop-ids primitive-props))}
+        (installer base argument-ids private-id context-id)
+        prop-ids (installed-prop-ids primitive-props)
+        primitive {:net (nb/register-props installed prop-ids) :prop-ids prop-ids}
         routed
         (cond
           (= selected-output result-id)
@@ -513,7 +552,7 @@
           (install-one
            primitive
            (boundary-installer application-id :outbound :primitive-result
-                               selected-output result-id))
+                               selected-output result-id support))
 
           :else
           (throw
@@ -534,8 +573,7 @@
   (let [application-id (:application/app-id state)
         invocation-ids (into [(:context-id state)] argument-ids)
         topology-id (gur/application-key operator-id invocation-ids result-id)
-        apply-effect (gur/apply-closure-effect
-                      operator-id invocation-ids result-id)
+        apply-effect (apply-closure-effect operator-id invocation-ids result-id)
         name-effect (gur/bind-name application-name-scope
                                    application-id
                                    (:id apply-effect))

@@ -17,7 +17,6 @@
             [propagators.infra.core :as core]
             [propagators.infra.datastructures.behavior.core :as behavior]
             [propagators.infra.datastructures.event :as event]
-            [propagators.infra.datastructures.scope-source :as scope-source]
             [propagators.infra.datastructures.tms.distributed :as tms]
             [propagators.infra.ids :as ids]
             [propagators.infra.message :refer [message]]
@@ -55,8 +54,7 @@
   net/empty-net)
 
 (defn current-value [network id]
-  (let [answer (scope-source/unwrap
-                (net/network-cell-strongest network id))]
+  (let [answer (net/network-cell-strongest network id)]
     (if (value/unusable? answer)
       answer
       (tms/distributed-base-value answer))))

@@ -1,9 +1,36 @@
-(define pipe-list (network [x stages out] (when (switch true (= stages :compiler-2/list-empty)) (-> x out)) (when (switch true (not (= stages :compiler-2/list-empty))) (pipe-list ((car stages) x) (cdr stages) out)) (list out)))
-(define pipe (network [x & stages] (let-cell [out] (pipe-list x stages out) out)))
-(define compose-list (network [x stages out] (when (switch true (= stages :compiler-2/list-empty)) (-> x out)) (when (switch true (not (= stages :compiler-2/list-empty))) (let-cell [tail-result] (compose-list x (cdr stages) tail-result) (-> ((car stages) tail-result) out))) (list out)))
-(define compose (network [& stages] (network [x] (let-cell [out] (compose-list x stages out) out))))
+(define pipe-list
+  (network [x stages out]
+    (when (switch true (= stages (list)))
+      (-> x out))
+    (when (switch true (not (= stages (list))))
+      (pipe-list ((car stages) x) (cdr stages) out))
+    (list out)))
+
+(define example:pipe
+  (network [x & stages]
+    (let-cell [out]
+      (pipe-list x stages out)
+      out)))
+
+(define compose-list
+  (network [x stages out]
+    (when (switch true (= stages (list)))
+      (-> x out))
+    (when (switch true (not (= stages (list))))
+      (let-cell [tail-result]
+        (compose-list x (cdr stages) tail-result)
+        (-> ((car stages) tail-result) out)))
+    (list out)))
+
+(define example:compose
+  (network [& stages]
+    (network [x]
+      (let-cell [out]
+        (compose-list x stages out)
+        out))))
+
 (define inc1 (network [x] (+ x 1)))
 (define double (network [x] (* x 2)))
-(define piped (pipe 3 inc1 double inc1 double))
-(define composed ((compose inc1 double inc1 double) 3))
-(define identity-result ((compose) 3))
+(define piped (example:pipe 3 inc1 double inc1 double))
+(define composed ((example:compose inc1 double inc1 double) 3))
+(define identity-result ((example:compose) 3))

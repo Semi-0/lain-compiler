@@ -106,7 +106,8 @@
     [(patch/declare-propagator (stable-id output identity :gate) ::argument
                                (data/entry-inputs entry) [argument]
                                (gate-reader entry argument))
-     (gur/apply-closure-effect callback (callback-arguments declaration context argument result) result)
+     (application/apply-closure-effect
+      callback (callback-arguments declaration context argument result) result)
      (patch/declare-propagator
       (stable-id output identity :retain-sources) ::result [argument result] [mapped]
       (prop/concrete-propagator

@@ -2,7 +2,6 @@
   "Block-version premise primitives for additive compiler/runtime clients."
   (:require [propagators.infra.cells.value :as value]
             [propagators.compiler.compiler.basis :as h]
-            [propagators.infra.datastructures.scope-source :as scope-source]
             [propagators.infra.datastructures.tms.distributed :as tms]
             [propagators.infra.message :refer [message]]
             [propagators.infra.network :as net]
@@ -10,6 +9,9 @@
 
 (def binding-contexts-key :compiler-2/block-premise-binding-contexts)
 (def application-dependence-key :compiler-2/application-dependence-cells)
+
+(defn source-premise-id [value]
+  (if (symbol? value) (keyword value) value))
 
 (defn premise-id
   ([block-id version]
@@ -64,10 +66,9 @@
 
 (defn- semantic-base
   [v]
-  (let [v (scope-source/unwrap v)]
-    (if (tms/distributed-value? v)
-      (-> v tms/strongest-distributed-value tms/distributed-base-value)
-      v)))
+  (if (tms/distributed-value? v)
+    (-> v tms/strongest-distributed-value tms/distributed-base-value)
+    v))
 
 (defn- support-version [contents]
   (->> contents

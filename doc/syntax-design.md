@@ -23,7 +23,7 @@ or the external effect execution boundary.
 ```text
 expression := literal
             | symbol
-            | (define symbol)
+            | (quote datum)
             | (define symbol expression)
             | (network parameters expression+)
             | (let [symbol expression ...] expression+)
@@ -36,9 +36,30 @@ expression := literal
 parameters := (symbol* [& symbol]) | [symbol* [& symbol]]
 ```
 
-`nil` is a literal. An omitted definition value is distinct from a literal
-`nil`. A source entry point reads exactly one form. `compile-program` compiles
-nonempty ordered reader forms in a shared environment.
+`define` requires a value expression. `nil` is a concrete literal, so
+`(define answer nil)` is a complete definition. A source entry point reads
+exactly one form. `compile-program` compiles nonempty ordered reader forms in
+a shared environment.
+
+`'field` abbreviates `(quote field)` and creates a literal symbol without
+resolving it against the current environment. Use quoted symbols for field
+names and named values in Lain source. The reader rejects keyword literals
+such as `:field`, including inside quoted collections. Host-language APIs can
+still use their own EDN data representation. A quote can supply a data value
+as an ordinary application argument. For example, `(p:slot 'field object)`
+reads the symbol-keyed field of a compound value.
+
+To migrate an existing checkout, run the scanner from the compiler checkout.
+
+```bash
+clojure -M:quote-literals --write /path/to/project
+clojure -M:quote-literals --check /path/to/project
+```
+
+The scanner uses reader token locations for `.lain` files and Markdown
+fences tagged `lain`. Tag older Lain snippets accordingly so the scanner can
+leave Clojure, EDN, shell commands, and captured output untouched. The
+`--check` option exits with status 1 when it finds a file to migrate.
 
 There is no `do` form. Bodies contain ordered expressions and return the final
 expression's cell. Definitions can be top-level program forms.
@@ -49,6 +70,7 @@ expression's cell. Definitions can be top-level program forms.
 | --- | --- |
 | Literal | Its value |
 | Symbol | The value of its live lexical binding; unavailable symbols wait |
+| `quote` | Its argument as data |
 | `define` | A binding declaration receipt |
 | `network` | A canonical first-class callable declaration |
 | Application | The final expression's cell value from the applied body |
@@ -80,14 +102,14 @@ It declares a connection from the source cell to that target and returns an
 inspectable receipt immediately. Propagation supplies the target's information.
 
 ```clojure
-(let []
-  (define answer)
+(let-cell [answer]
   (define answer 42)
   answer)
 ```
 
-Both definitions refer to the same target. Conflicting information follows the
-existing cell/TMS merge rules; a later definition does not silently replace it.
+The definition uses the cell already declared by `let-cell`. Repeated
+definitions of the same name also refer to the same target. Conflicting
+information follows the existing cell/TMS merge rules.
 
 ```clojure
 (let []

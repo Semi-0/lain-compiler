@@ -695,7 +695,7 @@ look correct locally while losing semantic identity or provenance.
 | fixed | `compiler_2.application/materialize-slot-object` in closure application | Closure calls inspect host-materialized closure/argument records, which can collapse accessor identity and make traces miss the applied body. | Use retained closure/application slots and argument cell ids; install only the activation topology when closure shape is known. | `compile-2-application-output-adapter-is-not-materializing`, nested and late compiler-2 application tests. |
 | fixed | Runtime `trace` closes over a per-block graph sidecar. | `(trace out g)` can trace block plumbing instead of the runtime env propagators.tui.graph. | Bind one stable runtime semantic graph cell in the compiler env and have `trace` read it. | `block-language-traces-def-net-application-dependence-graph`. |
 | fixed | Runtime `block-at` uses host `head-id->blocks` lookup. | Cross-session block access depends on runtime maps rather than linked block cells. | Implement indexed linked-list access as a primitive propagator installed through compiler-2 env. | `cross-session-block-at-writes-only-target-block`. |
-| fixed | Default arithmetic unwraps `scope-source` / dependency values. | `(+ scoped-x 1)` can lose scope/provenance. | Make the default primitive env provenance-aware or explicitly use the contextual primitive wrapper. | `compile-2-default-arithmetic-preserves-operand-dependencies`. |
+| fixed | Default arithmetic reads dependency values. | `(+ scoped-x 1)` can lose scope/provenance. | Make the default primitive env provenance-aware or explicitly use the contextual primitive wrapper. | `compile-2-default-arithmetic-preserves-operand-dependencies`. |
 | fixed | Runtime output/block copy and generated-block reset bridge. | Display block maintenance can look like semantic program flow. | Blocks are dumb cells; users connect values to blocks with compiler primitives like `block-at`. | `cross-session-block-at-writes-only-target-block`, `tui-view-is-monotone-linked-blocks`. |
 | fixed | `semantic-trace` value-label fallback. | Equal values can conflate unrelated cells. | Trace by cell id or explicit label only. | `semantic-trace-does-not-target-by-equal-value`. |
 | fixed | Per-block semantic graph ids collide. | Later trace blocks can overwrite labels from earlier expression graphs, hiding constants like `1` in `(<-> (+ 1 2) a)`. | Namespace semantic graph ids per source block before graph union. | `submitted-trace-keeps-upstream-literal-constants`. |
@@ -704,87 +704,16 @@ look correct locally while losing semantic identity or provenance.
 | open TODO | Live runtime expression blocks are recompiled in a second pass after declarations. | A block that mentions a later `def-net` can compile to `nothing` without recording an error, so error-only retry misses it. The second pass proves behavior but is a design workaround. | Track block dependencies against env/runtime cell identities and invalidate/rebuild only affected expression/watch blocks when later declarations extend the environment. | `block-order-is-top-to-bottom`, `later-def-net-updates-earlier-free-cell-watch`. |
 | open | Layered/generic procedure materialization. | Other procedure systems duplicate the same activation-local materialization pattern. | Later shared application substrate after compiler-2 closure application is stable. | Shared substrate tests, not part of this slice. |
 
-## Lexical Environments
+## Lexical environments
 
-Environments are explicit lexical frames. A frame has metadata slots:
+Each application keeps a distinct frame ID, even when it shares the
+compound object of its enclosing application. The slot `[frame 'x]`
+identifies the real binding cell. The slot `[frame env/frame-key]`
+holds the parent ID and reserved local names. A pending local blocks a
+parent value. Derive ancestry by following the frame metadata.
 
-```clojure
-:env/parent
-:env/scope
-:env/scope-chain
-:env/depth
-```
-
-Each symbol slot stores a binding slot, not a scoped value:
-
-```clojure
-x -> {:value {:binding/type :cell, :binding/id x-cell}}
-```
-
-The env answers "which cell does this name designate?" The pointed-to cell
-answers "what is its current value and provenance?" Refinement happens in the
-cell, not by replacing the env slot.
-
-`scope-source` is only lexical lookup metadata. It does not carry arithmetic
-provenance or dependency information. Lexical access wraps the current binding
-payload with the frame source and active chain:
-
-```clojure
-scope-source(source-frame, active-chain, payload-from-bound-cell)
-```
-
-Dependency/provenance should live in the bound cell's value, for example as a
-`dependency-value`. The lexical access result can then be a `scope-source`
-whose payload is already dependency-aware.
-
-### Propagator Lexical Mindset
-
-Propagation is simultaneous and monotonic. If both child and parent lexical
-edges are installed, a parent value can fire before the child binding/value has
-refined enough to make the parent path invalid. That earlier parent message
-cannot be retracted; a later child value can only add information or contradict.
-
-So lexical shadowing must be structural:
-
-```text
-wrong: install all frame reads, rank strongest values later
-right: parent traversal is blocked by local binding presence
-```
-
-For lexical scope, the guard is "this frame binds `x`", not "this frame's `x`
-cell currently has a value." Binding presence is structural and monotonic;
-value availability is not.
-
-The current experiment records that structural guard in each frame's
-`:env/local-bindings` slot. `p:sub-env` creates an empty local declaration set,
-and `p:bind-local` creates a same-scope binding frame whose local declaration
-set contains the bound symbol. `p:lexical-access` reads this metadata through
-slot accessors:
-
-- if the frame declares the symbol, install only the local scope-source path;
-- if the frame metadata is known and does not declare the symbol, recurse to
-  `:env/parent`;
-- if the metadata is unknown, emit nothing.
-
-This keeps late binding payloads and late closure values possible: the binding
-frame can exist before the cell it points at has refined. It does not solve
-truly late same-frame declaration, such as replacing a frame's local binding
-set from "does not bind `x`" to "binds `x`" after parent traversal has already
-emitted. That case needs a monotonic declaration representation, reducer
-claims, or TMS-style retraction later.
-
-Do not write read-local `scope-source` back into the bound cell. The same cell
-can be accessed from different lexical chains, so access context belongs on the
-access result, while derivation provenance belongs in the cell value.
-
-Practical rules:
-
-- Env slots store binding addresses only.
-- Bound cells carry value refinement and derivation provenance.
-- Lexical access adds access-context as `scope-source`.
-- Parent lexical traversal must be blocked by local binding presence.
-- Contradiction means the graph allowed incompatible facts to meet; it is not
-  something an imperative overwrite would have fixed.
+See the [environment API](compiler-environment-api.md) for declaration,
+late reads, writable references and reflective access.
 
 ## Dependency Arithmetic
 

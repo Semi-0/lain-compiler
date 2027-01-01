@@ -1,6 +1,7 @@
 (ns propagators.compiler.observer-test
   (:require [clojure.test :refer [deftest is testing]]
             [propagators.compiler.observer :as compiler-observer]
+            [propagators.compiler.lowering.one-time-network :as one-time]
             [propagators.infra.ids :as ids]
             [propagators.infra.network :as net]
             [propagators.infra.network-builder :as nb]
@@ -53,3 +54,7 @@
                           #"observer is not installed"
                           (observer/sample-observer net/empty-net
                                                     (ids/new-node-id))))))
+
+(deftest snapshot-runner-has-one-public-binding
+  (is (= '[network:once] (mapv first (one-time/one-time-environment))))
+  (is (contains? (into {} (one-time/trace-environment)) 'network:once)))

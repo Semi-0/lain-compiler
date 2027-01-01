@@ -209,7 +209,8 @@ to hide the missing information. Full support for this case is not claimed.
 A baseline process loaded the original `when` lowering from HEAD and used an
 explicit connection to a predeclared answer cell, so the old discarded return
 did not affect the observation. It also returned `nothing` when `bias` was first
-defined after capture, and returned `5` when `(define bias)` preceded capture.
+defined after capture, and returned `5` when a lexical reservation for
+`bias` preceded capture.
 This confirms a pre-existing lexical reservation/capture gap rather than an
 exception or a newly imposed scheduler sequence.
 

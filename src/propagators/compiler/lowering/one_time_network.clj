@@ -1,6 +1,7 @@
 (ns propagators.compiler.lowering.one-time-network
   "Run one flat-GUR closure against an immutable snapshot and discard its topology."
-  (:require [propagators.infra.cells.value :as value]
+  (:require [propagators.compiler.lowering.application :as application]
+            [propagators.infra.cells.value :as value]
             [propagators.compiler.compiler.basis :as basis]
             [propagators.compiler.model.operator-value :as operator-value]
             [propagators.compiler.operators.network-observation :as observation]
@@ -135,7 +136,7 @@
       {:id id :role role})))
   id)
 
-(defn run-flat-gur-once
+(defn run-once
   [active-net context-id closure-id argument-ids projection result-id]
   (let [snapshot-id
         (assert-private-id!
@@ -159,7 +160,7 @@
             (nb/ensure-cell inner-result-id))
 
         effect
-        (gur/apply-closure-effect
+        (application/apply-closure-effect
          closure-id
          (into [context-id snapshot-id] argument-ids)
          inner-result-id)
@@ -193,7 +194,7 @@
    (one-time-operator (compound-projection)))
   ([projection]
    (operator-value/propagator-operator
-    {:name 'run-flat-gur-once
+    {:name 'network:once
      :input-selector
      (fn [arg-ids _fallback-id _context-id]
        (let [arguments (vec arg-ids)]
@@ -201,7 +202,7 @@
            (< (count arguments) 2)
            (throw
             (ex-info
-             "run-flat-gur-once expects trigger, closure, and optional arguments"
+             "network:once expects trigger, closure, and optional arguments"
              {:arg-ids arguments}))
 
            :else
@@ -216,7 +217,7 @@
 
            :else
            (let [{:keys [value]}
-                 (run-flat-gur-once
+                 (run-once
                   network
                   context-id
                   closure-id
@@ -227,7 +228,7 @@
 
 (defn one-time-environment
   []
-  [['run-flat-gur-once (one-time-operator)]])
+  [['network:once (one-time-operator)]])
 
 (defn trace-environment
   []

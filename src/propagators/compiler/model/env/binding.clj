@@ -3,14 +3,7 @@
   (:import [java.nio.charset StandardCharsets]
            [java.util UUID]))
 
-(def env-depth-key :env/depth)
-(def env-scope-key :env/scope)
-(def env-scope-chain-key :env/scope-chain)
-(def env-parent-key :env/parent)
-(def env-local-bindings-key :env/local-bindings)
-(def binding-value-key :value)
-(def env-internal-keys #{env-depth-key env-scope-key env-scope-chain-key
-                         env-parent-key env-local-bindings-key})
+(def frame-key :env/frame)
 
 (defn cell-binding [id] {:binding/type :cell :binding/id id})
 (defn cell-binding? [x] (= :cell (:binding/type x)))

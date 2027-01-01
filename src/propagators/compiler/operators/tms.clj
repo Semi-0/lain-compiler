@@ -6,11 +6,11 @@
             [propagators.compiler.model.env :as env]
             [propagators.compiler.compiler.basis :as h]
             [propagators.compiler.model.operator-value :as operator-value]
+            [propagators.compiler.operators.block-premise :as premise]
             [propagators.infra.datastructures.dependency :as dependency]
-            [propagators.infra.datastructures.scope-source :as scope-source]
+            [propagators.infra.datastructures.event :as event]
             [propagators.infra.datastructures.tms.distributed :as tms]
             [propagators.compiler.lowering.declaration-effects :as core]
-            [propagators.infra.gur :as gur]
             [propagators.infra.message :refer [message]]
             [propagators.infra.network :as net]
             [propagators.compiler.lowering.declaration-effects :as nb]
@@ -19,7 +19,6 @@
 (defn- unwrap-compiler-value
   [v]
   (-> v
-      scope-source/unwrap
       tms/distributed-base-value
       dependency/unwrap))
 
@@ -82,9 +81,8 @@
             [state-prop with-state]
             ((p:tms-state closure-id input-ids output-id) prepared)
             apply-effect
-            (gur/apply-closure-effect closure-id
-                                      (into [context-id] arg-ids)
-                                      output-id)
+            (application/apply-closure-effect
+             closure-id (into [context-id] arg-ids) output-id)
             [_ installed]
             (core/eval-activation-result apply-effect with-state)]
         [installed [(:id apply-effect) state-prop] output-id]))}))
@@ -141,64 +139,22 @@
 
       :else nil)))
 
-(defn- distributed-premise-output-update
-  [claim-id source output-update input-contents premise epoch]
-  (let [premise-state (tms/distributed-premise-update premise epoch true)
-        projected (cond
-                    (nil? output-update) value/nothing
-                    (tms/distributed-value? output-update)
-                    (tms/strongest-distributed-value output-update)
-                    :else output-update)
-        result (tms/distributed-base-value projected)]
-    (cond
-      (value/contradiction? output-update) value/contradiction
-
-      (value/unusable? result)
-      (tms/distributed-state-update
-       (cond-> (conj (vec input-contents) premise-state)
-         (tms/distributed-value? output-update) (conj output-update)))
-
-      :else
-      (let [premise-claim (tms/distributed-input-update
-                           [claim-id :premise]
-                           result
-                           premise
-                           epoch
-                           source)]
-        (tms/distributed-result-update
-         claim-id
-         result
-         (cond-> [premise-claim]
-           (tms/distributed-value? output-update) (conj output-update)))))))
-
-(defn- cell-update-or-nil
-  [network id]
-  (let [content (when (contains? (net/net-env network) id)
-                  (net/network-cell-content network id))
-        strongest (h/strongest-or-nothing network id)]
-    (cond
-      (and (some? content)
-           (not (value/unusable? content))) content
-      (not (value/unusable? strongest)) strongest
-      :else nil)))
-
 (defn distributed-premise-output-messages
   [claim-id source input-ids premise epoch private-output-id real-output-id network]
   (let [premise (unwrap-compiler-value premise)
-        epoch (unwrap-compiler-value epoch)
-        output-update (cell-update-or-nil network private-output-id)]
-    (if (or (value/unusable? premise)
-            (value/unusable? epoch))
-      []
-      (let [update (distributed-premise-output-update
-                    claim-id
-                    source
-                    output-update
-                    (mapv #(net/network-cell-content network %) input-ids)
-                    premise
-                    epoch)]
-        (cond-> []
-          update (conj (message real-output-id update)))))))
+        epoch (unwrap-compiler-value epoch)]
+    (when-not (or (value/unusable? premise) (value/unusable? epoch))
+      (let [field (net/network-cell-content network private-output-id)
+            update
+            (if (and (value/nothing? (net/network-cell-strongest network private-output-id))
+                     (not (event/event-content? field)))
+              (tms/distributed-state-update
+               (into [field (tms/distributed-premise-update premise epoch true)]
+                     (map #(net/network-cell-content network %)) input-ids))
+              (tms/distributed-projection-update
+               claim-id (tms/distributed-input-update [claim-id :premise] true premise epoch source)
+               field (net/network-cell-content network real-output-id)))]
+        (when update [(message real-output-id update)])))))
 
 (defn p:distributed-premise-output
   "Project a retained closure private output into a premise-supported TMS output."
@@ -258,12 +214,38 @@
                   real-output-id)
                  prepared)
                 apply-effect
-                (gur/apply-closure-effect closure-id
-                                          (into [context-id] inner-arg-ids)
-                                          hidden-output-id)
+                (application/apply-closure-effect
+                 closure-id (into [context-id] inner-arg-ids) hidden-output-id)
                 [_ installed]
                 (core/eval-activation-result apply-effect with-gate)]
             [installed [(:id apply-effect) gate-id] real-output-id]))))}))
+
+(defn choice-id
+  "The input cell shared by all alternative definitions of one binding."
+  [target]
+  (h/stable-node-id :compiler-2/choice target))
+
+(defn- hypothetical-network []
+  (operator-value/propagator-operator
+   {:name 'hypo-net
+    :plan (fn [[target label closure :as args] out]
+            (when-not (= 3 (count args))
+              (throw (ex-info "Use (define f ((hypo-net 'label) [x] body))" {})))
+            {:inputs [(choice-id target) label closure] :outputs [target] :out-id out})
+    :activate
+    (fn [network [choice label-id closure-id] [target] _]
+      (let [read-value #(unwrap-compiler-value (h/strongest-or-nothing network %))
+            selected (read-value choice)
+            label (read-value label-id)
+            closure (read-value closure-id)]
+        (when (and (symbol? label) (= selected label)
+                   (application/compiler-callable? closure)
+                   (value/nothing? (h/strongest-or-nothing network target)))
+          ;; Reuse the normal premise gate. The target participates in the
+          ;; premise identity so two families can use the same local label.
+          [(message target (distributed-premise-closure-value
+                            closure-id (application/callable-declaration closure)
+                            [target label] 1))])))}))
 
 (defn distributed-premise-closure-operator []
   (operator-value/operator-closure
@@ -275,7 +257,7 @@
                                     {:arg-ids arg-ids})))
                   (let [closure-value (h/strongest-or-nothing network closure-id)
                         closure-info (application/callable-declaration closure-value)
-                        premise (h/strongest-or-nothing network premise-id)
+                        premise (premise/source-premise-id (h/strongest-or-nothing network premise-id))
                         epoch (h/strongest-or-nothing network epoch-id)]
                     (if (or (value/unusable? closure-value)
                             (not (application/compiler-callable? closure-value))
@@ -292,7 +274,7 @@
 (defn- premise-input-messages
   [network value-id premise-id epoch-id out-id]
   (let [v (unwrap-compiler-value (net/network-cell-strongest network value-id))
-        premise (unwrap-compiler-value (net/network-cell-strongest network premise-id))
+        premise (premise/source-premise-id (unwrap-compiler-value (net/network-cell-strongest network premise-id)))
         epoch (unwrap-compiler-value (net/network-cell-strongest network epoch-id))]
     (if (or (value/unusable? v)
             (value/unusable? premise)
@@ -309,7 +291,7 @@
 (defn- premise-content-input-messages
   [network value-id premise-id epoch-id out-id]
   (let [v (net/network-cell-content network value-id)
-        premise (unwrap-compiler-value (net/network-cell-strongest network premise-id))
+        premise (premise/source-premise-id (unwrap-compiler-value (net/network-cell-strongest network premise-id)))
         epoch (unwrap-compiler-value (net/network-cell-strongest network epoch-id))]
     (if (or (value/unusable? v)
             (value/unusable? premise)
@@ -325,7 +307,7 @@
 
 (defn- premise-state-messages
   [active? network premise-id epoch-id out-id]
-  (let [premise (unwrap-compiler-value (net/network-cell-strongest network premise-id))
+  (let [premise (premise/source-premise-id (unwrap-compiler-value (net/network-cell-strongest network premise-id)))
         epoch (unwrap-compiler-value (net/network-cell-strongest network epoch-id))]
     (if (or (value/unusable? premise)
             (value/unusable? epoch))
@@ -396,6 +378,7 @@
   [bindings]
   (into (vec bindings)
         [['tms-closure (tms-closure-operator)]
+         ['hypo-net (hypothetical-network)]
          ['premise-closure (distributed-premise-closure-operator)]
          ['distributed-premise-closure (distributed-premise-closure-operator)]
          ['premise-input (premise-input-operator)]

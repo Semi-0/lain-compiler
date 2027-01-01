@@ -45,64 +45,48 @@ root, then compiles with its environment ID.
 
 ## Slot topology
 
-A canonical local is represented only by compound-object slots:
+A frame is identified by its own node ID. Its owner is a compound object.
+Nested calls can share their enclosing application's owner. Qualifying a
+slot by its frame keeps two siblings' bindings of `x` independent.
 
-```text
-environment cell
-  -- symbol slot --> binding slot compound
-  -- :value slot --> binding descriptor cell
-  -- :binding/id --> canonical value cell
+| Slot on the owner | Content |
+| --- | --- |
+| `[frame env/frame-key]` | `{:parent-id parent :locals names}` |
+| `[frame 'x]` | `(env/cell-binding x-id)` |
+
+For reflection use the same compound slot accessor as any other value.
+This reads the actual binding descriptor, including a possible conflict.
+
+```clojure
+(let [[id props n] (obj/install-slot-access network [frame 'x]
+                                             (env/owner network frame)
+                                             (ids/new-node-id))]
+  (net/network-cell-strongest (nb/run-propagators n props) id))
 ```
 
-A child frame adds live parent, scope, chain, depth, and declared-local slots.
-The initial local-name set reserves the frame's declared locals. A reservation
-blocks parent traversal even while its descriptor or value is unavailable.
-Later slot declarations are observed through the live environment; the original
-name set and lexical address index do not determine slot absence.
+A descriptor identifies the cell that carries the value and its evidence.
+Writing to that cell wakes the original body. Follow the parent IDs to
+recover ancestry. No additional chains or depth cells need synchronization.
 
 ## Lexical access
 
-Symbol compilation composes two propagators:
+The declaration index records addresses of these same slots. A known
+symbol compiles to the nearest canonical cell, even when that cell has no
+value. A declared local with a pending descriptor blocks parent lookup.
+A name missing from a complete chain reserves a cell for a later definition.
 
-```clojure
-(env/p:lexical-access-local-first
- symbol environment-id binding-answer-id)
+For a structural lookup use `env/p:lexical-access-local-first`. A live
+reader follows parent frames and observes new local declarations. If an
+inherited and a newly declared address reach the same reader, ordinary
+cell merge exposes conflicting evidence. `access/p:binding-reference`
+wires a pending reference in both directions. `env/p:binding-value`
+provides a read-only projection.
 
-(access/p:binding-reference
- binding-answer-id expression-cell-id)
-```
-
-An already-declared local slot reuses its real accessor endpoints. Otherwise
-`p:lexical-access-local-first` installs a complete flat-GUR lookup whose gate
-observes the current activation network: local slot existence selects the local
-accessor; absence permits recursive parent access. An unfilled local stays
-local. Late local slots, parent slots, and values wake that topology.
-
-Recursive parent lookup and compiler symbol lookup share one stable answer ID
-per environment and symbol. The index remains useful for declaration and
-inspection, but is not the authority for symbol reads. If local and inherited
-bindings arrive after both routes have been declared, their evidence meets at
-the answer cell under the existing merge/contradiction policy.
-
-`p:binding-reference` connects the canonical binding and expression cell in both
-directions using full cell content, including supported claims and contradiction.
-Definitions and connection operators therefore write to the canonical binding.
-`p:binding-value` remains the read-only projection for observation consumers.
-
-The operator path uses the same slot access. There is no strongest-value
-environment lookup before application.
-
-An operator that already knows a compound key and does not need lexical parent
-selection installs the slot propagator directly:
-
-```clojure
-(obj/p:slot 'bias value-id environment-id)
-```
-
-This direct access still waits for missing compound information and wakes when
-the slot arrives. Compiler symbol lookup uses direct accessor topology only when
-a local slot exists; otherwise it installs the recursive gate before following
-`:env/parent`.
+When a closure body is a declaration view, it emits the slot wiring for
+the invoking network to install once. Primitive calls use the original
+argument cells. Their named application relations still expose each port.
+Run `clojure -Srepro -M dev/bench/lexical_frames.clj` to check results and
+count the settled additions above an already loaded compiler basis.
 
 ## Runtime ownership
 
@@ -153,3 +137,26 @@ caller searches reached zero:
 Deprecated synchronous, predicate, and legacy Compiler 2 adapters that existed
 only to accept those values were removed with them. Historical documents may
 describe those paths; this page is the current environment contract.
+
+## Production migration check
+
+Compared the preview compiler at `9f4630a` with the frame port using the
+benchmark above on Java 21. Both runs started with the same set of loaded
+operators. Each row measures compilation and settlement in that prepared
+environment, excluding JVM startup and basis construction. Ranges cover
+two JVM medians per revision, with the run order reversed. MB means one
+million bytes allocated by the calling thread, including temporary objects.
+
+| Program | Added propagators before → after | Allocated MB before → after | Thread CPU ms before → after |
+| --- | --- | --- | --- |
+| Arithmetic | 9 → 3 | 0.83 → 0.34 | 2.4–3.0 → 1.2–1.6 |
+| One network call | 54 → 18 | 27.1–27.2 → 5.2 | 47–51 → 11–14 |
+| Two nested captures | 167 → 58 | 87.7 → 23.2 | 91–92 → 38–41 |
+| Late definition | 32 → 8 | 22.7 → 2.2 | 24–25 → 2.6–4.2 |
+
+The four answers were 3, 3, 15 and 5 in every sample. These are local
+compiler measurements. They say nothing about the cost of a complete
+World search. The port follows the qualified frames from
+`Semi-0/datalog-research@892db28` and direct primitive arguments from
+`d783ab3`. It keeps live writable references and propagates conflicting
+descriptors to late slot readers.

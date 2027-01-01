@@ -1,8 +1,8 @@
 (ns propagators.compiler.lowering.linked-application
   "Apply an ordinary callable to a finite live argument-cell list."
-  (:require [propagators.compiler.lowering.list-interface :as list-interface]
+  (:require [propagators.compiler.lowering.application :as application]
+            [propagators.compiler.lowering.list-interface :as list-interface]
             [propagators.compiler.model.operator-value :as operator]
-            [propagators.infra.datastructures.compound-object :as obj]
             [propagators.infra.gur :as gur]
             [propagators.infra.message :refer [message]]))
 
@@ -10,20 +10,19 @@
 
 (defn- apply-list-body [operator-id context-id prefix seen]
   (fn [context [list-id] result-id]
-    (let [network (:network context)
-          head (obj/existing-slot-cell-id network :car list-id)
-          tail (obj/existing-slot-cell-id network :cdr list-id)]
-      (when (contains? seen list-id)
+    (let [{:keys [shape head tail segment effects]}
+          (list-interface/list-segment (:network context) list-id)]
+      (when (contains? seen segment)
         (throw (ex-info "Cyclic input interfaces are unsupported" {:list-id list-id})))
-      (case (list-interface/list-shape network list-id)
+      (case shape
         :empty
-        {:effects [(gur/apply-closure-effect operator-id
-                                            (into [context-id] prefix)
-                                            result-id)]}
+        {:effects [(application/apply-closure-effect
+                    operator-id (into [context-id] prefix) result-id)]}
         :cons
-        {:effects (apply-list-effects operator-id context-id
-                                      (conj prefix head) tail result-id
-                                      (conj seen list-id))}
+        {:effects (into effects
+                        (apply-list-effects operator-id context-id
+                                            (conj prefix head) tail result-id
+                                            (conj seen segment)))}
         :wait {:effects []}
         :scalar
         (throw (ex-info "apply requires a topology-backed linked list"

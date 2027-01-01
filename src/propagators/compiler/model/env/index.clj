@@ -13,16 +13,23 @@
 (defn runtime-topology-value [network key]
   (get (runtime-topology network) key))
 
-(defn declare-frame-addresses
-  ([network env-id source-id chain-id]
-   (declare-frame-addresses network env-id source-id chain-id nil))
-  ([network env-id source-id chain-id parent-id]
-   (net/update-net-dict-entry
-    network lexical-topology-key
-    #(cond-> (-> (or % {})
-                 (assoc-in [:frames env-id :scope/source-id] source-id)
-                 (assoc-in [:frames env-id :scope/chain-id] chain-id))
-       parent-id (assoc-in [:frames env-id :parent-id] parent-id)))))
+(defn- frame-address [network frame field]
+  (or (get-in (net/network-dict-entry network lexical-topology-key) [:frames frame field])
+      (runtime-topology-value network [:frame frame field])))
+
+(defn owner [network frame]
+  (or (frame-address network frame :owner) frame))
+
+(defn frame-info [network frame]
+  (when-let [source (frame-address network frame :source)]
+    (net/network-cell-content network source)))
+
+(defn declare-frame-addresses [network env-id parent-id source shared?]
+  ;; Each top-level application owns its DAG. Nested scopes qualify their
+  ;; slots by frame id so siblings can share storage without sharing bindings.
+  (let [id (when shared? (or (frame-address network parent-id :owner) env-id))]
+    (net/update-net-dict-entry network lexical-topology-key
+                               update-in [:frames env-id] assoc :owner id :parent-id parent-id :source source)))
 
 (defn declare-binding-address [network env-id sym binding-id]
   (net/update-net-dict-entry
@@ -64,46 +71,51 @@
           (update-in topology [:reservations env-id] dissoc sym)
           topology))))))
 
-(defn- local-binding-ids [network env-id sym]
-  (let [declared (get-in (net/network-dict-entry network lexical-topology-key)
-                         [:frames env-id :bindings sym])
-        runtime (->> (runtime-topology network)
-                     (keep (fn [[key id]]
-                             (when (and (= :binding (first key))
-                                        (= env-id (second key))
-                                        (= sym (nth key 2 nil)))
-                               id)))
-                     set)]
-    (into (set declared) runtime)))
+(defn- local-binding-ids [runtime env-id sym declared]
+  ;; Runtime candidate keys include the cell id, so only the fallback needs
+  ;; enumeration. Two distinct cells suffice to establish ambiguity.
+  (reduce-kv
+   (fn [ids k id]
+     (if (and (= :binding (nth k 0 nil))
+              (= env-id (nth k 1 nil))
+              (= sym (nth k 2 nil)))
+       (let [found (conj ids id)]
+         (if (> (count found) 1) (reduced found) found))
+       ids))
+   (or declared #{}) runtime))
+
+(defn- local-binding-status [frame runtime env-id sym]
+  ;; An empty cell still shadows its parent. Resolve the address only.
+  (if-let [id (or (get-in frame [:current-bindings sym])
+                  (get runtime [:current-binding env-id sym]))]
+    {:status :found :binding/id id}
+    (let [ids (local-binding-ids runtime env-id sym (get-in frame [:bindings sym]))]
+      (case (count ids)
+        0 nil
+        1 {:status :found :binding/id (first ids)}
+        {:status :ambiguous}))))
 
 (defn local-binding-id [network env-id sym]
-  (or (get-in (net/network-dict-entry network lexical-topology-key)
-              [:frames env-id :current-bindings sym])
-      (runtime-topology-value network [:current-binding env-id sym])
-      (let [ids (local-binding-ids network env-id sym)]
-        (when (= 1 (count ids)) (first ids)))))
+  (let [frame (get-in (net/network-dict-entry network lexical-topology-key)
+                      [:frames env-id])]
+    (:binding/id (local-binding-status frame (runtime-topology network) env-id sym))))
 
 (defn lexical-binding-status [network sym env-id]
-  (let [frames (:frames (net/network-dict-entry network lexical-topology-key))]
+  (let [frames (:frames (net/network-dict-entry network lexical-topology-key))
+        runtime (runtime-topology network)]
     (loop [frame-id env-id seen #{}]
       (when-not (contains? seen frame-id)
-        (let [{:keys [parent-id] :as frame} (get frames frame-id)
-              known? (or frame
-                         (runtime-topology-value network
-                                                 [:frame frame-id :scope/source-id])
-                         (runtime-topology-value network
-                                                 [:frame frame-id :scope/chain-id]))
-              parent-id (or parent-id
-                            (runtime-topology-value network
-                                                    [:frame frame-id :parent-id]))
-              bound-id (local-binding-id network frame-id sym)
-              bound-ids (local-binding-ids network frame-id sym)]
-          (cond
-            bound-id {:status :found :binding/id bound-id}
-            (seq bound-ids) {:status :ambiguous}
-            parent-id (recur parent-id (conj seen frame-id))
-            known? {:status :missing}
-            :else {:status :unknown}))))))
+        (let [frame (get frames frame-id)]
+          (or (local-binding-status frame runtime frame-id sym)
+              (let [source (or (:source frame) (get runtime [:frame frame-id :source]))
+                    parent (or (:parent-id frame) (get runtime [:frame frame-id :parent-id]))]
+                (cond
+                  ;; A predeclared local shadows its parent before its slot arrives.
+                  (and source (contains? (:locals (net/network-cell-content network source)) sym))
+                  {:status :pending}
+                  parent (recur parent (conj seen frame-id))
+                  (or frame source) {:status :missing}
+                  :else {:status :unknown}))))))))
 
 (defn lexical-binding-id [network sym env-id]
   (let [{:keys [status binding/id]} (lexical-binding-status network sym env-id)]
@@ -120,16 +132,12 @@
   (let [{:keys [frames]} (net/network-dict-entry network lexical-topology-key)]
     (vec
      (mapcat
-      (fn [[env-id {:keys [scope/source-id scope/chain-id parent-id bindings
-                           current-bindings]}]]
+      (fn [[env-id {:keys [owner source parent-id bindings current-bindings]}]]
         (concat
          (keep identity
-               [(when source-id
-                  (fvm/bind-name lexical-topology-scope
-                                 [:frame env-id :scope/source-id] source-id))
-                (when chain-id
-                  (fvm/bind-name lexical-topology-scope
-                                 [:frame env-id :scope/chain-id] chain-id))
+               [(when source (fvm/bind-name lexical-topology-scope [:frame env-id :source] source))
+                (when owner
+                  (fvm/bind-name lexical-topology-scope [:frame env-id :owner] owner))
                 (when parent-id
                   (fvm/bind-name lexical-topology-scope
                                  [:frame env-id :parent-id] parent-id))])

@@ -2,7 +2,6 @@
   "Declare one stable outbound port for each returned linked-list member."
   (:require [propagators.compiler.lowering.list-interface :as list-interface]
             [propagators.infra.cells.value :as value]
-            [propagators.infra.datastructures.compound-object :as obj]
             [propagators.infra.gur :as gur]
             [propagators.infra.message :refer [message]]
             [propagators.infra.network :as net]
@@ -34,30 +33,31 @@
 (defn copy-output-boundary [_context scope source target]
   [(copy-effect scope source target)])
 
-(defn- output-boundary-effects [context project routes application-id position head]
+(defn- output-boundary-effects [context project outer application-id position head]
   (let [port-id (gur/stable-node-id [application-id :output-port position])]
     (into [(gur/declare-cell port-id)
            (patch/extend-propagator-outputs
             (gur/stable-node-id [application-id :apply-prop]) [port-id])
            (gur/bind-name output-scope [application-id position] port-id)
            (copy-effect [application-id :outbound position] head port-id)]
-          (if-let [outer (get routes head)]
+          (if outer
             (project context [application-id :caller position] port-id outer)
             []))))
 
 (defn- output-list-body [project routes application-id position seen]
   (fn [context [list-id] _]
-    (let [network (:network context)]
-      (when (contains? seen list-id)
+    (let [{:keys [shape head tail source segment effects]}
+          (list-interface/list-segment (:network context) list-id)]
+      (when (contains? seen segment)
         (throw (ex-info "Cyclic output interfaces are unsupported" {:list-id list-id})))
-      (case (list-interface/list-shape network list-id)
+      (case shape
         :cons
-        (let [head (obj/existing-slot-cell-id network :car list-id)
-              tail (obj/existing-slot-cell-id network :cdr list-id)]
-          {:effects
-           (into (output-boundary-effects context project routes application-id position head)
-                 (scan-output-effect project routes application-id (inc position) tail
-                                     (conj seen list-id)))})
+        {:effects
+         (-> effects
+             (into (output-boundary-effects context project (get routes source)
+                                            application-id position head))
+             (into (scan-output-effect project routes application-id (inc position) tail
+                                       (conj seen segment))))}
         :empty (complete-output-effects application-id position :list)
         :wait {:effects []}
         :scalar
