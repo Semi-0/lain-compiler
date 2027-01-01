@@ -322,22 +322,23 @@
   (let [arg-values (mapv #(net/network-cell-strongest current-net %) arg-ids)
         arg-contents (mapv #(net/network-cell-content current-net %) arg-ids)
         bases (mapv unwrap-compiler-value arg-values)
-        support-version
-        (->> arg-contents
-             (filter tms/distributed-value?)
-             (mapcat tms/distributed-supports)
-             (map (fn [support]
-                     [(tms/premise support)
-                      (tms/support-source support)
-                     (tms/support-kind-value support)]))
-             set)
+        support-version (->> arg-contents
+                             (filter tms/distributed-value?)
+                             (mapcat tms/distributed-supports)
+                             (map (juxt tms/support-premise tms/support-source tms/support-kind-value))
+                             set)
         claim-id [:compiler-2/primitive out-id support-version]]
     (cond
-      (some value/contradiction? bases)
-      []
+      ;; An input that has never arrived cannot retract a previous event.
+      (some value/nothing? arg-contents) []
 
-      (some value/contradiction? arg-contents)
-      []
+      (some value/contradiction? bases)
+      (if (seq support-version)
+        (let [owner (tms/distributed-result-update claim-id true arg-contents)
+              previous (net/network-cell-content current-net out-id)]
+          [(message out-id (tms/distributed-projection-update
+                            claim-id owner value/contradiction previous))])
+        (mapv #(message out-id %) (filter value/contradiction? arg-contents)))
 
       (some #(or (event/event-content? %)
                  (event/event-fact? %)
@@ -470,8 +471,8 @@
       (tms/distributed-value? content)
       (tms/distributed-forward-update content)
 
-      ((requiring-resolve 'propagators.infra.datastructures.behavior/behavior-value?)
-       content)
+      (or (value/contradiction? content)
+          ((requiring-resolve 'propagators.infra.datastructures.behavior/behavior-value?) content))
       content
 
       (not (value/unusable? strongest))
@@ -552,7 +553,10 @@
         condition (read-value condition-id)
         guard (net/network-cell-content network condition-id)]
     (cond
-      (or (value/unusable? condition) (not= then? (boolean condition))) []
+      (value/unusable? condition)
+      (when-let [state (tms/distributed-state-update [guard])]
+        [(message out-id state)])
+      (not= then? (boolean condition)) []
       (event/event-content? guard)
       (let [selected (net/network-cell-content network arm)
             result (read-value arm)

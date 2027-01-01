@@ -184,8 +184,7 @@
      (boundary-name application-id direction position)
      (fn [_inputs _outputs network]
        (let [content (net/network-cell-content network source-id)]
-         (if (value/unusable? content)
-           []
+         (when-not (value/nothing? content)
            [(message target-id content)])))
      [source-id]
      [target-id])))

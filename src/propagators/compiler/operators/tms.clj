@@ -138,64 +138,21 @@
 
       :else nil)))
 
-(defn- distributed-premise-output-update
-  [claim-id source output-update input-contents premise epoch]
-  (let [premise-state (tms/distributed-premise-update premise epoch true)
-        projected (cond
-                    (nil? output-update) value/nothing
-                    (tms/distributed-value? output-update)
-                    (tms/strongest-distributed-value output-update)
-                    :else output-update)
-        result (tms/distributed-base-value projected)]
-    (cond
-      (value/contradiction? output-update) value/contradiction
-
-      (value/unusable? result)
-      (tms/distributed-state-update
-       (cond-> (conj (vec input-contents) premise-state)
-         (tms/distributed-value? output-update) (conj output-update)))
-
-      :else
-      (let [premise-claim (tms/distributed-input-update
-                           [claim-id :premise]
-                           result
-                           premise
-                           epoch
-                           source)]
-        (tms/distributed-result-update
-         claim-id
-         result
-         (cond-> [premise-claim]
-           (tms/distributed-value? output-update) (conj output-update)))))))
-
-(defn- cell-update-or-nil
-  [network id]
-  (let [content (when (contains? (net/net-env network) id)
-                  (net/network-cell-content network id))
-        strongest (h/strongest-or-nothing network id)]
-    (cond
-      (and (some? content)
-           (not (value/unusable? content))) content
-      (not (value/unusable? strongest)) strongest
-      :else nil)))
-
 (defn distributed-premise-output-messages
   [claim-id source input-ids premise epoch private-output-id real-output-id network]
   (let [premise (unwrap-compiler-value premise)
-        epoch (unwrap-compiler-value epoch)
-        output-update (cell-update-or-nil network private-output-id)]
-    (if (or (value/unusable? premise)
-            (value/unusable? epoch))
-      []
-      (let [update (distributed-premise-output-update
-                    claim-id
-                    source
-                    output-update
-                    (mapv #(net/network-cell-content network %) input-ids)
-                    premise
-                    epoch)]
-        (cond-> []
-          update (conj (message real-output-id update)))))))
+        epoch (unwrap-compiler-value epoch)]
+    (when-not (or (value/unusable? premise) (value/unusable? epoch))
+      (let [field (net/network-cell-content network private-output-id)
+            update
+            (if (value/nothing? (net/network-cell-strongest network private-output-id))
+              (tms/distributed-state-update
+               (into [field (tms/distributed-premise-update premise epoch true)]
+                     (map #(net/network-cell-content network %)) input-ids))
+              (tms/distributed-projection-update
+               claim-id (tms/distributed-input-update [claim-id :premise] true premise epoch source)
+               field (net/network-cell-content network real-output-id)))]
+        (when update [(message real-output-id update)])))))
 
 (defn p:distributed-premise-output
   "Project a retained closure private output into a premise-supported TMS output."
