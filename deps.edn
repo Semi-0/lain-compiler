@@ -2,7 +2,7 @@
  :deps {borkdude/edamame {:mvn/version "1.6.42"}
         io.github.Semi-0/lain-infrastructure
         {:git/url "https://github.com/Semi-0/lain-infrastructure.git"
-         :git/sha "b9d13f17b5d5a01275ca7d8773e564bf9878687d"}}
+         :git/sha "bcf616dd057d59db6123737e8691cec6425acf6d"}}
  :aliases {:test {:extra-paths ["test" "dev"]
                   :main-opts ["-m" "run-tests"]}
            :quote-literals {:extra-paths ["dev"]

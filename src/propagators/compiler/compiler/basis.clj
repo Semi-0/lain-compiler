@@ -21,14 +21,10 @@
             [propagators.compiler.lowering.declaration-effects :as nb]
             [propagators.infra.propagator :as prop]
             [propagators.infra.datastructures.behavior.core :as behavior]
-            [propagators.infra.datastructures.behavior.arithmetic :as behavior-arithmetic])
-  (:import [java.nio.charset StandardCharsets]
-           [java.util UUID]))
+            [propagators.infra.datastructures.behavior.arithmetic :as behavior-arithmetic]))
 
 (defn stable-node-id [& seed]
-  (ids/->NodeId
-   (UUID/nameUUIDFromBytes
-    (.getBytes (pr-str seed) StandardCharsets/UTF_8))))
+  (ids/derived-id seed))
 
 (defn node-id [{:keys [seed path]} role]
   (stable-node-id seed path role))

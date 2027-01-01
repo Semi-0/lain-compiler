@@ -1,7 +1,5 @@
 (ns propagators.compiler.model.env.binding
-  (:require [propagators.infra.ids :as ids])
-  (:import [java.nio.charset StandardCharsets]
-           [java.util UUID]))
+  (:require [propagators.infra.ids :as ids]))
 
 (def frame-key :env/frame)
 
@@ -22,7 +20,4 @@
     :else nil))
 
 (defn stable-node-id [& seed]
-  (ids/->NodeId
-   (UUID/nameUUIDFromBytes
-    (.getBytes (pr-str (into [:compiler-2/env] seed))
-               StandardCharsets/UTF_8))))
+  (ids/derived-id (into [:compiler-2/env] seed)))

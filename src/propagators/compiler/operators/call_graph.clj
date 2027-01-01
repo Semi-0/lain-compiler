@@ -12,16 +12,10 @@
             [propagators.infra.network :as net]
             [propagators.compiler.lowering.declaration-effects :as nb]
             [propagators.infra.propagator :as prop]
-            [propagators.infra.semantic-trace :as semantic-trace])
-  (:import [java.nio.charset StandardCharsets]
-           [java.util UUID]))
+            [propagators.infra.semantic-trace :as semantic-trace]))
 
-(defn- stable-node-id
-  [& seed]
-  (ids/->NodeId
-   (UUID/nameUUIDFromBytes
-    (.getBytes (pr-str (into [:compiler-2/call-graph] seed))
-               StandardCharsets/UTF_8))))
+(defn- stable-node-id [& seed]
+  (ids/derived-id (into [:compiler-2/call-graph] seed)))
 
 (defn graph-cell-id
   "Stable cell receiving realized call facts for one closure cell."

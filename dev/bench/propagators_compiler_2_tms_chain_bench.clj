@@ -2,17 +2,19 @@
   "Benchmark distributed-TMS retraction and bring-in through compiler-2 chains.
 
   Usage:
-    clojure -M:compiler-2-tms-chain-bench
-    clojure -M:compiler-2-tms-chain-bench 10,100,500 3 10
-    clojure -M:compiler-2-tms-chain-bench updates 100 1 3
-    clojure -M:compiler-2-tms-chain-bench behavior-updates 100 1 3
-    clojure -M:compiler-2-tms-chain-bench event-updates 100 1 3
-    clojure -M:compiler-2-tms-chain-bench conflicts 1000 3 10"
+    clojure -M:bench -m propagators-compiler-2-tms-chain-bench
+    clojure -M:bench -m propagators-compiler-2-tms-chain-bench 10,100,500 3 10
+    clojure -M:bench -m propagators-compiler-2-tms-chain-bench updates 100 1 3
+    clojure -M:bench -m propagators-compiler-2-tms-chain-bench behavior-updates 100 1 3
+    clojure -M:bench -m propagators-compiler-2-tms-chain-bench event-updates 100 1 3
+    clojure -M:bench -m propagators-compiler-2-tms-chain-bench conflicts 1000 3 10"
   (:require [clojure.string :as str]
             [propagators.infra.cells.cell :as cell]
             [propagators.infra.cells.value :as value]
             [propagators.compiler.model.env :as env]
             [propagators.compiler.compiler.basis :as helpers]
+            [propagators.compiler.cps-core :as cps]
+            [propagators.compiler.language.parser :as parser]
             [propagators.compiler.main :as compiler]
             [propagators.infra.core :as core]
             [propagators.infra.datastructures.behavior.core :as behavior]
@@ -34,13 +36,11 @@
                    (partition 2 1 nodes))]
     (pr-str
      (list* 'let-cell
-            (vec nodes)
+            (into ['retract-epoch 'bring-epoch] nodes)
             (concat
-             [(list 'def 'raw 1)
-              (list 'def 'premise :benchmark/premise)
-              (list 'def 'initial-epoch 0)
-              (list 'def 'retract-epoch)
-              (list 'def 'bring-epoch)
+             [(list 'define 'raw 1)
+              (list 'define 'premise (list 'quote 'benchmark/premise))
+              (list 'define 'initial-epoch 0)
               (list 'premise-input 'raw 'premise 'initial-epoch (first nodes))
               (list 'premise-retract 'premise 'retract-epoch (first nodes))
               (list 'premise-believe 'premise 'bring-epoch (first nodes))]
@@ -152,11 +152,11 @@
      (list* 'let-cell
             (into ['a 'd] controls)
             (concat
-             [(list 'def 'raw-a 10)
-              (list 'def 'b 3)
-              (list 'def 'c 2)
-              (list 'def 'premise :benchmark/premise)
-              (list 'def 'initial-epoch 0)
+             [(list 'define 'raw-a 10)
+              (list 'define 'b 3)
+              (list 'define 'c 2)
+              (list 'define 'premise (list 'quote 'benchmark/premise))
+              (list 'define 'initial-epoch 0)
               (list 'premise-input 'raw-a 'premise 'initial-epoch 'a)]
              (map-indexed
               (fn [index control]
@@ -171,7 +171,7 @@
                   (retained-update-source update-count)
                   {:net (protocol-net)})
         network (nb/run-propagators (:net compiled) (:props compiled))
-        id-of #(env/resolve-binding-id network (:env compiled) %)]
+        id-of #(unique-binding-id network %)]
     {:network network
      :out-id (:cell compiled)
      :control-ids (mapv (comp id-of control-symbol)
@@ -227,12 +227,12 @@
                     (nb/install-cell a-id initial-a (behavior/strongest-value initial-a))
                     (nb/install-cell b-id initial-b (behavior/strongest-value initial-b))
                     (nb/install-cell c-id initial-c (behavior/strongest-value initial-c)))
-        compiler-env (-> (compiler/behavior-tms-bindings)
-                         (assoc 'a (env/cell-binding a-id))
-                         (assoc 'b (env/cell-binding b-id))
-                         (assoc 'c (env/cell-binding c-id)))
-        compiled (compiler/compile-source
-                  "(let-cell [d] (-> (be:+ (be:- a b) c) d) d)"
+        compiler-env (into (compiler/behavior-tms-bindings)
+                           [['a (env/cell-binding a-id)]
+                            ['b (env/cell-binding b-id)]
+                            ['c (env/cell-binding c-id)]])
+        compiled (cps/compile-expr-with-bindings
+                  (parser/parse-string "(let-cell [d] (-> (be:+ (be:- a b) c) d) d)")
                   compiler-env
                   {:net network})
         ready (nb/run-propagators (:net compiled) (:props compiled))]
@@ -288,12 +288,12 @@
                     (nb/install-cell a-id initial-a (event/strongest-value initial-a))
                     (nb/install-cell b-id initial-b (event/strongest-value initial-b))
                     (nb/install-cell c-id initial-c (event/strongest-value initial-c)))
-        compiler-env (-> (helpers/default-bindings)
-                         (assoc 'a (env/cell-binding a-id))
-                         (assoc 'b (env/cell-binding b-id))
-                         (assoc 'c (env/cell-binding c-id)))
-        compiled (compiler/compile-source
-                  "(let-cell [d] (-> (+ (- a b) c) d) d)"
+        compiler-env (into (helpers/default-bindings)
+                           [['a (env/cell-binding a-id)]
+                            ['b (env/cell-binding b-id)]
+                            ['c (env/cell-binding c-id)]])
+        compiled (cps/compile-expr-with-bindings
+                  (parser/parse-string "(let-cell [d] (-> (+ (- a b) c) d) d)")
                   compiler-env
                   {:net network})
         ready (nb/run-propagators (:net compiled) (:props compiled))]
