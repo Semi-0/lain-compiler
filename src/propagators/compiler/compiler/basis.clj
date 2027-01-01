@@ -14,7 +14,6 @@
             [propagators.infra.datastructures.dependency :as dependency]
             [propagators.infra.datastructures.event :as event]
             [propagators.infra.datastructures.tms.distributed :as tms]
-            [propagators.infra.gur :as gur]
             [propagators.infra.ids :as ids]
             [propagators.infra.layered :as layered]
             [propagators.infra.message :refer [message]]
@@ -196,188 +195,43 @@
       (list-application-effects network arg-ids out-id))
     :compiler-operands list-compiler-operands}))
 
-(defn- concrete-copy-activation
-  [[source-id] [target-id] network]
-  [(message target-id (net/network-cell-content network source-id))])
-
-(defn- live-accessor-link-effects
-  [network slot-key value-id collection]
-  (vec
-   (mapcat
-    (fn [parent-id]
-      (cond
-        (= parent-id value-id)
-        []
-
-        (not (ids/node-id? parent-id))
-        []
-
-        (not (contains? (net/net-env network) parent-id))
-        []
-
-        :else
-        [(gur/declare-prop
-          (stable-node-id :compiler-2 :live-accessor-link
-                          slot-key parent-id value-id :inbound)
-          [parent-id]
-          [value-id]
-          (prop/concrete-propagator concrete-copy-activation))]))
-    (obj/accessor-parent-ids collection slot-key))))
-
-(defn- live-accessor-activation
-  [slot-key value-id collection-id]
-  (prop/concrete-propagator
-   (fn [_inputs _outputs network]
-     (let [collection
-           (-> network
-               (net/network-cell-strongest collection-id)
-               obj/as-accessor-network)]
-       (cond
-         (value/contradiction? collection)
-         []
-
-         :else
-         {:effects
-          (live-accessor-link-effects network slot-key value-id collection)})))))
-
-(defn- install-live-accessor
-  [network slot-key installer value-id collection-id result-id]
-  (let [[slot-prop with-slot]
-        ((installer value-id collection-id) network)
-        watcher-id
-        (stable-node-id :compiler-2 :live-accessor
-                        slot-key value-id collection-id)
-        [watcher-prop installed]
-        ((prop/construct-propagator
-          watcher-id
-          [:compiler-2/live-accessor slot-key]
-          (live-accessor-activation slot-key value-id collection-id)
-          [collection-id]
-          [])
-         with-slot)]
-    [installed [slot-prop watcher-prop] result-id]))
-
-(defn- accessor-plan
-  [name arg-ids out-id]
-  (let [arguments (vec arg-ids)]
-    (case (count arguments)
-      1 {:value-id out-id
-         :collection-id (first arguments)
-         :result-id out-id}
-      2 {:value-id (first arguments)
-         :collection-id (second arguments)
-         :result-id (second arguments)}
-      (throw
-       (ex-info (str name " expects collection or value+collection")
-                {:arg-ids arguments})))))
-
-(defn- concrete-copy-activation
-  [[source-id] [target-id] network]
-  [(message target-id (net/network-cell-content network source-id))])
-
-(defn- live-accessor-link-effects
-  [network slot-key value-id collection]
-  (vec
-   (mapcat
-    (fn [parent-id]
-      (cond
-        (= parent-id value-id)
-        []
-
-        (not (ids/node-id? parent-id))
-        []
-
-        (not (contains? (net/net-env network) parent-id))
-        []
-
-        :else
-        [(gur/declare-prop
-          (stable-node-id :compiler-2 :live-accessor-link
-                          slot-key parent-id value-id :inbound)
-          [parent-id]
-          [value-id]
-          (prop/concrete-propagator concrete-copy-activation))]))
-    (obj/accessor-parent-ids collection slot-key))))
-
-(defn- live-accessor-activation
-  [slot-key value-id collection-id]
-  (prop/concrete-propagator
-   (fn [_inputs _outputs network]
-     (let [collection
-           (-> network
-               (net/network-cell-strongest collection-id)
-               obj/as-accessor-network)]
-       (cond
-         (value/contradiction? collection)
-         []
-
-         :else
-         {:effects
-          (live-accessor-link-effects network slot-key value-id collection)})))))
-
-(defn- install-live-accessor
-  [network slot-key installer value-id collection-id result-id]
-  (let [[slot-prop with-slot]
-        ((installer value-id collection-id) network)
-        watcher-id
-        (stable-node-id :compiler-2 :live-accessor
-                        slot-key value-id collection-id)
-        [watcher-prop installed]
-        ((prop/construct-propagator
-          watcher-id
-          [:compiler-2/live-accessor slot-key]
-          (live-accessor-activation slot-key value-id collection-id)
-          [collection-id]
-          [])
-         with-slot)]
-    [installed [slot-prop watcher-prop] result-id]))
-
-(defn- accessor-plan
-  [name arg-ids out-id]
-  (let [arguments (vec arg-ids)]
-    (case (count arguments)
-      1 {:value-id out-id
-         :collection-id (first arguments)
-         :result-id out-id}
-      2 {:value-id (first arguments)
-         :collection-id (second arguments)
-         :result-id (second arguments)}
-      (throw
-       (ex-info (str name " expects collection or value+collection")
-                {:arg-ids arguments})))))
-
 (defn- accessor-operator
-  [slot-key installer name]
-  (operator-value/operator-closure
-   {:name name
-    :output-selector
-    (fn [arg-ids fallback-id]
-      (cond
-        (= 2 (count arg-ids))
-        (second (vec arg-ids))
-
-        :else
-        fallback-id))
-    :install
-    (fn [network arg-ids out-id]
-      (let [{:keys [value-id collection-id result-id]}
-            (accessor-plan name arg-ids out-id)]
-        (install-live-accessor network slot-key installer
-                               value-id collection-id result-id)))
-    :activate
-    (fn [network _context-id arg-ids out-id]
-      (let [{:keys [value-id collection-id]}
-            (accessor-plan name arg-ids out-id)]
-        (slot-messages slot-key value-id collection-id network)))}))
-
-(defn- slot-key-messages
-  [network slot-key-id value-id collection-id]
-  (let [slot-key (net/network-cell-strongest network slot-key-id)]
-    (cond
-      (value/nothing? slot-key) []
-      (value/contradiction? slot-key) [(message value-id value/contradiction)
-                                       (message collection-id value/contradiction)]
-      :else (slot-messages slot-key value-id collection-id network))))
+  "car and cdr are ordinary slot accessors with a fixed key. All three use
+  the same live wiring so no raw member copy can escape premise tracking."
+  [name fixed-key]
+  (let [bind-arity (if fixed-key 2 3)
+        plan (fn [network args out]
+               (let [args (vec args)
+                     read? (= (count args) (dec bind-arity))]
+                 (when-not (or read? (= (count args) bind-arity))
+                   (throw (ex-info (if fixed-key
+                                     (str name " expects collection or value+collection")
+                                     "p:slot expects key+collection or key+value+collection")
+                                   {:arg-ids args})))
+                 {:key (or fixed-key (net/network-cell-strongest network (first args)))
+                  :field (if read? out (peek (pop args)))
+                  :collection (peek args)
+                  :read? read?}))]
+    (operator-value/operator-closure
+     {:name name
+      :output-selector (fn [args out] (if (= (count args) bind-arity) (last args) out))
+      :install
+      (fn [network args out]
+        (let [{:keys [key field collection read?]} (plan network args out)]
+          (cond
+            (value/unusable? key) [network [] (if read? out collection)]
+            read? (let [[id props n] (obj/install-slot-access network key collection field)]
+                    [n props id])
+            :else (let [[id n] ((obj/p:slot key field collection) network)]
+                    [n [id] collection]))))
+      :activate
+      (fn [network _context-id args out]
+        (let [{:keys [key field collection]} (plan network args out)]
+          (cond
+            (value/nothing? key) []
+            (value/contradiction? key) [(message field value/contradiction)
+                                        (message collection value/contradiction)]
+            :else (slot-messages key field collection network))))})))
 
 (defn slot-operator
   "Generic compiler-2 `p:slot`.
@@ -386,47 +240,7 @@
   `(p:slot 'field value coll)` connects the cell and field bidirectionally.
   Existing compound protocols may use other key values."
   []
-  (letfn [(plan [arg-ids out-id]
-            (let [arg-ids (vec arg-ids)
-                  [slot-key-id value-id collection-id result-id read?]
-                  (case (count arg-ids)
-                    2 [(first arg-ids) out-id (second arg-ids) out-id true]
-                    3 [(first arg-ids) (second arg-ids) (nth arg-ids 2) (nth arg-ids 2) false]
-                    (throw (ex-info "p:slot expects key+collection or key+value+collection"
-                                    {:arg-ids arg-ids})))]
-              {:slot-key-id slot-key-id
-               :value-id value-id
-               :collection-id collection-id
-               :result-id result-id
-               :read? read?}))]
-    (operator-value/operator-closure
-     {:name 'p:slot
-      :output-selector (fn [arg-ids fallback-id]
-                         (if (= 3 (count arg-ids))
-                           (nth (vec arg-ids) 2)
-                           fallback-id))
-      :install (fn [network arg-ids out-id]
-                 (let [{:keys [slot-key-id value-id collection-id result-id read?]}
-                       (plan arg-ids out-id)
-                       slot-key (net/network-cell-strongest network slot-key-id)]
-                   (if (value/unusable? slot-key)
-                     [network [] result-id]
-                     (if read?
-                       (let [[cell-id prop-ids network']
-                             (obj/install-slot-access network
-                                                      slot-key
-                                                      collection-id
-                                                      value-id)]
-                         [network' prop-ids cell-id])
-                       (let [[id network'] ((obj/p:slot slot-key
-                                                       value-id
-                                                       collection-id)
-                                            network)]
-                         [network' [id] result-id])))))
-      :activate (fn [network _context-id arg-ids out-id]
-                  (let [{:keys [slot-key-id value-id collection-id]}
-                        (plan arg-ids out-id)]
-                    (slot-key-messages network slot-key-id value-id collection-id)))})))
+  (accessor-operator 'p:slot nil))
 
 (defn contextual-operator?
   [operator]
@@ -941,11 +755,11 @@
     ['p:cons (cons-operator)]
     ['list (list-operator)]
     ['p:slot (slot-operator)]
-    ['p:car (accessor-operator :car obj/p:car "p:car")]
-    ['p:cdr (accessor-operator :cdr obj/p:cdr "p:cdr")]
+    ['p:car (accessor-operator "p:car" :car)]
+    ['p:cdr (accessor-operator "p:cdr" :cdr)]
     ['cons (cons-operator)]
-    ['car (accessor-operator :car obj/p:car "car")]
-    ['cdr (accessor-operator :cdr obj/p:cdr "cdr")]
+    ['car (accessor-operator "car" :car)]
+    ['cdr (accessor-operator "cdr" :cdr)]
     ['call-graph (call-graph/call-graph-operator)]
     ['p:call-graph (call-graph/call-graph-operator)]
     ['execute-sub-env (execute-sub-env-operator)]
