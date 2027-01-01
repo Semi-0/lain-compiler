@@ -1,6 +1,7 @@
 (ns propagators.compiler.lowering.linked-application
   "Apply an ordinary callable to a finite live argument-cell list."
-  (:require [propagators.compiler.lowering.list-interface :as list-interface]
+  (:require [propagators.compiler.lowering.application :as application]
+            [propagators.compiler.lowering.list-interface :as list-interface]
             [propagators.compiler.model.operator-value :as operator]
             [propagators.infra.datastructures.compound-object :as obj]
             [propagators.infra.gur :as gur]
@@ -17,9 +18,8 @@
         (throw (ex-info "Cyclic input interfaces are unsupported" {:list-id list-id})))
       (case (list-interface/list-shape network list-id)
         :empty
-        {:effects [(gur/apply-closure-effect operator-id
-                                            (into [context-id] prefix)
-                                            result-id)]}
+        {:effects [(application/apply-closure-effect
+                    operator-id (into [context-id] prefix) result-id)]}
         :cons
         {:effects (apply-list-effects operator-id context-id
                                       (conj prefix head) tail result-id

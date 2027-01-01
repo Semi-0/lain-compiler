@@ -10,7 +10,6 @@
             [propagators.infra.datastructures.dependency :as dependency]
             [propagators.infra.datastructures.tms.distributed :as tms]
             [propagators.compiler.lowering.declaration-effects :as core]
-            [propagators.infra.gur :as gur]
             [propagators.infra.message :refer [message]]
             [propagators.infra.network :as net]
             [propagators.compiler.lowering.declaration-effects :as nb]
@@ -81,9 +80,8 @@
             [state-prop with-state]
             ((p:tms-state closure-id input-ids output-id) prepared)
             apply-effect
-            (gur/apply-closure-effect closure-id
-                                      (into [context-id] arg-ids)
-                                      output-id)
+            (application/apply-closure-effect
+             closure-id (into [context-id] arg-ids) output-id)
             [_ installed]
             (core/eval-activation-result apply-effect with-state)]
         [installed [(:id apply-effect) state-prop] output-id]))}))
@@ -257,9 +255,8 @@
                   real-output-id)
                  prepared)
                 apply-effect
-                (gur/apply-closure-effect closure-id
-                                          (into [context-id] inner-arg-ids)
-                                          hidden-output-id)
+                (application/apply-closure-effect
+                 closure-id (into [context-id] inner-arg-ids) hidden-output-id)
                 [_ installed]
                 (core/eval-activation-result apply-effect with-gate)]
             [installed [(:id apply-effect) gate-id] real-output-id]))))}))
