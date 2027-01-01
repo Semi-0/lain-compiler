@@ -149,3 +149,22 @@
         capture #(:captured-environment-id (app/application-topology-for-result network %))]
     (is (= [6 16] (mapv #(result network %) [a b])))
     (is (not= (capture a) (capture b)))))
+
+(deftest a-returned-identity-preserves-independent-claims-and-reversible-conflicts
+  (let [[root [reading out]]
+        (run "(let-cell [reading]
+                (define factory (network [unused] (network [x] x)))
+                (define service ((premise-closure factory 'policy 1) 0))
+                (list reading (service reading)))")
+        put (fn [n p v] (tell n reading (support/distributed-input-update p v p 1 :sample)))
+        withdraw (fn [n p] (tell n reading (support/distributed-premise-update p 2 false)))
+        first-value (put root :a 2)
+        equal (put first-value :b 2)
+        both (put first-value :b 3)
+        only-b (withdraw both :a)
+        only-a (withdraw both :b)]
+    (is (= 2 (result equal out)))
+    (is (= #{:policy :b} (premises (withdraw equal :a) out)))
+    (is (value/contradiction? (result both out)))
+    (is (= [3 2] (mapv #(result % out) [only-b only-a])))
+    (is (= [#{:policy :b} #{:policy :a}] (mapv #(premises % out) [only-b only-a])))))

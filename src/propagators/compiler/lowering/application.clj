@@ -195,20 +195,19 @@
   the claim without disposing of the installed frame or its captured cells."
   [name [operator-id expected] source-id target-id]
   (fn [_ _ network]
-    (let [base #(tms/distributed-base-value (net/network-cell-strongest network %))
-          operator (base operator-id)
-          result (base source-id)
-          evidence [(net/network-cell-content network operator-id)
-                    (net/network-cell-content network source-id)]]
-      (when (and (not (value/nothing? operator)) (not= expected operator))
+    (let [operator (tms/distributed-base-value (net/network-cell-strongest network operator-id))
+          owner (net/network-cell-content network operator-id)
+          result (net/network-cell-content network source-id)]
+      (when (and (not (value/unusable? operator)) (not= expected operator))
         (throw (ex-info (str "Cannot replace the callable of an installed frame. "
                              "Use a fresh application or world.")
                         {:operator-id operator-id :result-id target-id})))
-      (let [update (if (or (value/unusable? operator) (value/unusable? result))
-                     (tms/distributed-state-update evidence)
-                     (let [supports (into #{} (mapcat tms/distributed-supports) evidence)]
-                       (tms/distributed-result-update [name supports] result evidence)))]
-        (if update [(message target-id update)] [])))))
+      (when-let [update (if (value/nothing? operator)
+                          (tms/distributed-state-update [owner result])
+                          (tms/distributed-projection-update
+                           name owner (if (value/contradiction? operator) operator result)
+                           (net/network-cell-content network target-id)))]
+        [(message target-id update)]))))
 
 (defn- project-supported-output
   "Return routes can write back to a caller's input. Apply the same support
