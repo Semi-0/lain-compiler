@@ -1,0 +1,19 @@
+Contradiction in total
+  <contradiction> [premises: x/clause-1@1, x/clause-2@1]
+Contradiction in x
+  1 [premises: x/clause-1@1]
+  2 [premises: x/clause-2@1]
+2
+ [premises: x/clause-1@1]
+1
+ [premises: x/clause-1@1]
+Contradiction in total
+  2 [premises: x/clause-1@1]
+  <contradiction> [premises: x/clause-1@1, x/clause-2@3]
+Contradiction in x
+  1 [premises: x/clause-1@1]
+  2 [premises: x/clause-2@3]
+3
+ [premises: x/clause-2@3]
+2
+ [premises: x/clause-2@3]
