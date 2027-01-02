@@ -232,6 +232,9 @@
     {:networks (update-vals named-networks vec)
      :names (into {} (map (fn [id] [id (:word (table-read index :declarations id))]))
                   (keys named-networks))
+     :parameter-names (into {}
+                            (map (fn [id] [id (symbol (:word (table-read index :declarations id)))]))
+                            (mapcat identity (vals named-networks)))
      :calls (into []
                   (keep (fn [{:keys [form scope]}]
                           (let [[head & args] form

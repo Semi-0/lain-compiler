@@ -1,6 +1,7 @@
 (ns propagators.compiler.late-call-analysis
   "Bounded, source-only callable flow for indirect calls. No Lain body is evaluated."
-  (:require [propagators.compiler.source-analysis :as source]
+  (:require [propagators.compiler.late-call-environment :as lexical]
+            [propagators.compiler.source-analysis :as source]
             [propagators.infra.cells.value :as value]
             [propagators.infra.datastructures.compound-object.core :as compound]
             [propagators.infra.helpers.task-queue :as queue]
@@ -41,7 +42,7 @@
   "Build a call-site-sensitive plan for named fixed-arity calls and forwarded symbol
    arguments. Indirect calls are outputs. Their callees are not traversed."
   [text]
-  (let [{:keys [networks names calls]} (-> text (source/build-index :map) source/call-flow-facts)
+  (let [{:keys [networks names calls parameter-names]} (-> text (source/build-index :map) source/call-flow-facts)
         by-network (group-by :network calls)]
     (letfn [(visit [state path context {:keys [site operator args]}]
               (let [[kind id] operator
@@ -67,7 +68,7 @@
 
                   :else state)))]
       (-> (reduce #(visit %1 [] {} %2)
-                  {:edges {} :outputs {} :truncated 0 :names names}
+                  {:edges {} :outputs {} :truncated 0 :names names :parameter-names parameter-names}
                   (get by-network nil))
           prune-to-outputs))))
 
@@ -117,11 +118,14 @@
 (defn tell
   "Add a possible callable target at one input. An identical update is a no-op."
   [{:keys [layout plan state targets] :as system} node target]
-  (when-not (and (contains? (:nodes plan) node) (contains? targets target))
+  (when-not (and (#{:external :known} (first node))
+                 (contains? (:nodes plan) node)
+                 (contains? targets target))
     (throw (ex-info "Unknown input slot or callable target" {:node node :target target})))
   (assoc system :state (case layout
                         :map (map-tell plan state node target)
-                        :compound (compound-tell state node target))))
+                        :compound (compound-tell state node target)
+                        :lexical (lexical/tell state node target))))
 
 (defn prepare
   "Install the dependency plan and its known seeds. Extra targets reserve slots
@@ -129,12 +133,25 @@
   [{:keys [seeds] :as plan} layout extra-targets]
   (let [targets (into (set extra-targets) (map second) seeds)
         initial {:layout layout :plan plan :targets targets
-                 :state (case layout :map {} :compound (compound-layout plan targets))}]
+                 :state (case layout
+                          :map {}
+                          :compound (compound-layout plan targets)
+                          :lexical (lexical/prepare plan targets copy-presence))}]
     (reduce (fn [system [node target]] (tell system node target)) initial seeds)))
+
+(defn reserve-input
+  "Declare an external slot without a value so the next tell can use a prepared address."
+  [{:keys [layout plan state targets] :as system} node target]
+  (when-not (and (contains? (:inputs plan) node) (contains? targets target))
+    (throw (ex-info "Unknown external slot or target" {:node node :target target})))
+  (if (= layout :lexical)
+    (assoc system :state (lexical/reserve state node target))
+    system))
 
 (defn call-targets [{:keys [layout state targets]} output]
   (case layout
     :map (get state output #{})
+    :lexical (lexical/call-targets state output targets)
     :compound (let [network (:network state)]
                 (into #{} (filter #(true? (compound/slot-value network [output %]))) targets))))
 
