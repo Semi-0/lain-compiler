@@ -24,19 +24,30 @@
 (def parse-form parser/parse-form)
 (def parse-source parser/parse-string)
 
+(def compiler-rules
+  [{:id :literal :match predicates/literal? :handler handlers/compile-literal}
+   {:id :symbol :match predicates/symbol? :handler handlers/compile-symbol}
+   {:id :sequence :match predicates/sequence? :handler handlers/compile-sequence}
+   {:id :let-cell :match predicates/let-cell?
+    :handler (cps/transform-expr rewrite/let-cell->let handlers/compile-let)}
+   {:id :let :match predicates/let? :handler handlers/compile-let}
+   {:id :when-topology :match predicates/when-topology? :handler handlers/compile-when-topology}
+   {:id :if-topology :match predicates/if-topology? :handler handlers/compile-if-topology}
+   {:id :network :match predicates/network? :handler handlers/compile-network}
+   {:id :definition :match predicates/definition? :handler handlers/compile-def}
+   {:id :application :handler handlers/compile-application}])
+
+(defn derive-dispatch
+  "Build a dispatcher from the named rule table. Adapt returns [matcher handler].
+   The last rule supplies the fallback."
+  [adapt]
+  (let [rules (mapv adapt compiler-rules)]
+    (apply cps/compose-rules
+           (conj (mapv (fn [[match handler]] (cps/on match handler)) (pop rules))
+                 (second (peek rules))))))
+
 (def compiler-dispatch
-  (cps/compose-rules
-   (cps/on predicates/literal? handlers/compile-literal)
-   (cps/on predicates/symbol? handlers/compile-symbol)
-   (cps/on predicates/sequence? handlers/compile-sequence)
-   (cps/on predicates/let-cell?
-           (cps/transform-expr rewrite/let-cell->let handlers/compile-let))
-   (cps/on predicates/let? handlers/compile-let)
-   (cps/on predicates/when-topology? handlers/compile-when-topology)
-   (cps/on predicates/if-topology? handlers/compile-if-topology)
-   (cps/on predicates/network? handlers/compile-network)
-   (cps/on predicates/definition? handlers/compile-def)
-   handlers/compile-application))
+  (derive-dispatch (juxt :match :handler)))
 
 (defn compile-cell-expression [compile-k state expression continuation]
   (compiler-dispatch compile-k state expression
