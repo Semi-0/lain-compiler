@@ -1,0 +1,28 @@
+#!/usr/bin/env bash
+# Usage: bash dev/bench/compare_let BASELINE CANDIDATE OUTPUT_DIRECTORY
+set -euo pipefail
+here=$(cd "$(dirname "$0")" && pwd)
+base=$(realpath "$1")
+candidate=$(realpath "$2")
+out=$(realpath -m "$3")
+mkdir "$out"
+deps=$(cd "$base" && clojure -Srepro -Spath)
+[[ "$deps" == src:* && "$base" != "$candidate" ]]
+deps=${deps#src:}
+cmp "$base/deps.edn" "$candidate/deps.edn"
+{
+  java -version 2>&1
+  for tree in "$base" "$candidate"; do
+    git -C "$tree" rev-parse HEAD
+    git -C "$tree" status --porcelain -- src/
+  done
+  (cd "$here" && sha256sum let_premises.clj)
+} > "$out/manifest"
+for run in A1 B1 B2 A2; do
+  arm=baseline
+  tree=$base
+  if [[ "$run" == B* ]]; then tree=$candidate; arm=candidate; fi
+  java -Xms256m -Xmx1250m -XX:ActiveProcessorCount=2 -XX:+UseSerialGC -XX:TieredStopAtLevel=1 \
+    -cp "$tree/src:$deps" clojure.main "$here/let_premises.clj" "$arm" > "$out/$run.csv"
+done
+python3 "$here/summarize_let.py" "$out" | tee "$out/summary.csv"

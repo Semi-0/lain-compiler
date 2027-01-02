@@ -1,6 +1,7 @@
 (ns propagators.compiler.functional-network-gur-test
   "Language-level GUR programs, without Fibonacci or HOP host specializations."
   (:require [clojure.test :refer [deftest is]]
+            [propagators.compiler.let-assertions :refer [supported-value]]
             [propagators.compiler.lowering.returned-outputs :as experiment]
             [propagators.compiler.language.parser :as parser]
             [propagators.compiler.lowering.linked-application :as linked]
@@ -224,11 +225,11 @@
                            (map-list increment (list 1 2 3))))"))))
 
 (deftest map-filter-map-compose-through-compound-lists
-  (is (= [5 7]
-         (list-result (str map-list filter-list mappers)
-                      "(map-list increment
-                         (filter-list (network (x) (>= x 4))
-                           (map-list double (list 1 2 3))))"))))
+  (let [xs (list-result (str map-list filter-list mappers)
+                        "(map-list increment
+                           (filter-list (network (x) (>= x 4))
+                             (map-list double (list 1 2 3))))")]
+    (is (= [5 7] (mapv supported-value xs)))))
 
 (deftest higher-order-network-combines-two-lists-then-maps
   (is (= [12 23]

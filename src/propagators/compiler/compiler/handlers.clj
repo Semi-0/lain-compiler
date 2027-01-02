@@ -2,6 +2,8 @@
   "Active continuation-based compiler-2 handlers."
   (:require [propagators.compiler.language.ast :as ast]
             [propagators.compiler.compiler.declarations :as declarations]
+            [propagators.compiler.operators.tms :as tms]
+            [propagators.compiler.operators.let-premise :as let-premise]
             [propagators.compiler.model.env :as env]
             [propagators.compiler.model.env.access :as access]
             [propagators.compiler.compiler.basis :as h]
@@ -61,30 +63,33 @@
   [compile-k state expr k]
   (cps/compile-seq compile-k state (ast/body expr) k))
 
-(defn- let-initializer
-  [[name value]]
-  (cond
-    (nil? value)
-    nil
-
-    :else
-    (ast/app (ast/sym '->) value (ast/sym name))))
+(defn- install-initializer [state target sym source ordinal]
+  (let [premise [target (let-premise/clause ordinal)]
+        installer (tms/p:distributed-premise-output
+                   premise (let-premise/source-tag target sym) [] premise 1
+                   (env/binding-id source) target)
+        [id n] (installer (:net state))]
+    (h/add-props (assoc state :net n) [id])))
 
 (defn compile-let
   [compile-k state expr k]
-  (let [outer-env (:env state)
-        base-path (:path state)
-        bindings (ast/bindings expr)
+  (let [bindings (ast/bindings expr)
         names (mapv first bindings)
-        initializers (vec (keep let-initializer bindings))
-        body (if (seq initializers)
-               (apply ast/sequence* (concat initializers [(ast/body expr)]))
-               (ast/body expr))
-        [body-state _bindings]
-        (declarations/declare-local-cells state :let-env names)]
-    (cps/call compile-k (h/child body-state :body) body
-              (fn [state' binding]
-                (cps/continue k (assoc state' :env outer-env :path base-path) binding)))))
+        [scope locals] (declarations/declare-local-cells state :let-env names)
+        ;; let-cell reserves names without making a claim. A literal nil is an AST node.
+        entries (filterv second bindings)
+        finish (fn [s binding]
+                 (cps/continue k (assoc s :env (:env state) :path (:path state)) binding))]
+    (cps/compile-args
+     compile-k scope (mapv second entries)
+     (fn [s sources]
+       (let [wired (reduce-kv
+                    (fn [s i source]
+                      (let [sym (first (entries i))
+                            target (env/binding-id (locals sym))]
+                        (install-initializer s target sym source (inc i))))
+                    s sources)]
+         (cps/call compile-k (h/child wired :body) (ast/body expr) finish))))))
 
 (defn compile-when-topology
   [compile-k state expr k]

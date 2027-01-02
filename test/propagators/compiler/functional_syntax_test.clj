@@ -1,5 +1,6 @@
 (ns propagators.compiler.functional-syntax-test
   (:require [clojure.test :refer [deftest is]]
+            [propagators.compiler.let-assertions :refer [supported-value]]
             [propagators.compiler.cps-core :as compiler]
             [propagators.compiler.compiler.declarations :as declarations]
             [propagators.compiler.language.ast :as ast]
@@ -41,7 +42,7 @@
 (deftest let-supplies-explicit-shadowing
   (let [compiled (compiler/compile-source
                   "(let [x 1] (list (let [x 2] x) x))")]
-    (is (= [2 1] (fixture/values (fixture/run compiled) (:cell compiled))))))
+    (is (= [2 1] (mapv supported-value (fixture/values (fixture/run compiled) (:cell compiled)))))))
 
 (deftest compiler-operands-alias-retains-its-visible-declaration
   (let [compiled (compiler/compile-source

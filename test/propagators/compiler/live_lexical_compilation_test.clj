@@ -1,5 +1,6 @@
 (ns propagators.compiler.live-lexical-compilation-test
   (:require [clojure.test :refer [deftest is]]
+            [propagators.compiler.let-assertions :refer [supported-value]]
             [propagators.compiler.cps-core :as compiler]
             [propagators.compiler.functional-network-test :as fixture]
             [propagators.compiler.model.env :as env]
@@ -54,7 +55,7 @@
         children (filter (comp :parent-id val) frames)]
     (is (= 3 (count children)))
     (is (every? (fn [[id frame]] (not= id (:parent-id frame))) children))
-    (is (= 3 (net/network-cell-strongest (fixture/run compiled) (:cell compiled))))))
+    (is (= 3 (supported-value (net/network-cell-strongest (fixture/run compiled) (:cell compiled)))))))
 
 (deftest self-parent-frame-is-rejected
   (let [id (ids/new-node-id)]

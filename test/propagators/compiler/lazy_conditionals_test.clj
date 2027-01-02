@@ -1,5 +1,6 @@
 (ns propagators.compiler.lazy-conditionals-test
   (:require [clojure.test :refer [deftest is]]
+            [propagators.compiler.let-assertions :refer [supported-value]]
             [propagators.compiler.cps-core :as compiler]
             [propagators.compiler.compiler.basis :as basis]
             [propagators.compiler.common.cps :as cps]
@@ -65,7 +66,7 @@
 (deftest when-returns-the-body-result-including-false-availability
   (is (= 5 (scalar "(when true (+ 2 3))")))
   (is (= 5 (scalar "(when false (+ 2 3))")))
-  (is (= 5 (scalar "(let [answer (when true (+ 2 3))] answer)"))))
+  (is (= 5 (supported-value (scalar "(let [answer (when true (+ 2 3))] answer)")))))
 
 (deftest when-returns-a-declaration-receipt
   (let [receipt (scalar "(when true (define answer 42))")]
@@ -83,7 +84,7 @@
   (is (value/nothing? (scalar "(cond [false (/ 1 0)])"))))
 
 (deftest eager-selector-remains-first-class-as-select
-  (is (= 5 (scalar "(let [choose select] (choose true 5 7))")))
+  (is (= 5 (supported-value (scalar "(let [choose select] (choose true 5 7))"))))
   (is (= 7 (scalar "(select false 5 7)")))
   (is (not (contains? (into {} (basis/default-bindings)) 'if))))
 
@@ -128,9 +129,10 @@
     (is (= 5 (net/network-cell-strongest completed answer)))))
 
 (deftest selected-branch-captures-lexical-bindings
-  (is (= 42 (scalar "(let [offset 40]
-                      (define add (network [x] (if true (+ offset x) (/ 1 0))))
-                      (add 2))"))))
+  (let [source "(let [offset 40]
+                  (define add (network [x] (if true (+ offset x) (/ 1 0))))
+                  (add 2))"]
+    (is (= 42 (supported-value (scalar source))))))
 
 (deftest captured-lexical-value-arrives-after-branch-declaration
   (let [compiled (compiler/compile-source

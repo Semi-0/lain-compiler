@@ -1,5 +1,6 @@
 (ns propagators.compiler.composition-test
   (:require [clojure.test :refer [deftest is testing]]
+            [propagators.compiler.let-assertions :refer [supported-value]]
             [propagators.compiler.lowering.application :as application]
             [propagators.compiler.compiler.declarations :as declarations]
             [propagators.compiler.language.ast :as ast]
@@ -71,8 +72,9 @@
                 {:seed seed})
         direct-net (run-compiled direct)
         main-net (run-compiled via-main)]
-    (is (= (strongest direct-net (:cell direct))
-           (semantic-value main-net (:cell via-main))))
+    (is (= 3
+           (supported-value (strongest direct-net (:cell direct)))
+           (supported-value (semantic-value main-net (:cell via-main)))))
     (is (= (count (:applications direct))
            (count (:applications via-main))))))
 

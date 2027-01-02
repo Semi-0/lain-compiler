@@ -1,5 +1,6 @@
 (ns propagators.compiler.cps-test
   (:require [clojure.test :refer [deftest is testing]]
+            [propagators.compiler.let-assertions :refer [supported-value]]
             [propagators.compiler.lowering.application :as application]
             [propagators.compiler.compiler.rewrite :as rewrite]
             [propagators.compiler.language.ast :as ast]
@@ -102,13 +103,13 @@
     (is (= 'y (ast/name (last (ast/body (ast/body constraint-network))))))))
 
 (deftest cps-default-preserves-synchronous-result-semantics
-  (doseq [[source expected] [["1" 1]
-                             ["(+ 1 2)" 3]
-                             ["(let [x 1] (+ x 2))" 3]]]
+  (doseq [[source expected project] [["1" 1 identity]
+                                     ["(+ 1 2)" 3 identity]
+                                     ["(let [x 1] (+ x 2))" 3 supported-value]]]
     (testing source
       (let [actual (compiler/compile-source source)
             actual-net (run-compiled actual)]
-        (is (= expected (semantic-value actual-net (:cell actual))))))))
+        (is (= expected (project (semantic-value actual-net (:cell actual)))))))))
 
 (deftest lexical-scope-construction-restores-and-reuses-frames
   (let [root-id (ids/new-node-id)

@@ -7,6 +7,7 @@
             [propagators.compiler.compiler.basis :as h]
             [propagators.compiler.model.operator-value :as operator-value]
             [propagators.compiler.operators.block-premise :as premise]
+            [propagators.compiler.operators.let-premise :as let-premise]
             [propagators.infra.datastructures.dependency :as dependency]
             [propagators.infra.datastructures.event :as event]
             [propagators.infra.datastructures.tms.distributed :as tms]
@@ -382,6 +383,8 @@
          ['premise-closure (distributed-premise-closure-operator)]
          ['distributed-premise-closure (distributed-premise-closure-operator)]
          ['premise-input (premise-input-operator)]
+         ['let:source (let-premise/inspect false)]
+         ['let:premise (let-premise/inspect true)]
          ['premise-content-input (premise-content-input-operator)]
          ['premise-believe (premise-state-operator true "premise-believe")]
          ['premise-retract (premise-state-operator false "premise-retract")]]))

@@ -2,6 +2,7 @@
   "Run one flat-GUR closure against an immutable snapshot and discard its topology."
   (:require [propagators.compiler.lowering.application :as application]
             [propagators.infra.cells.value :as value]
+            [propagators.infra.datastructures.tms.distributed :as tms]
             [propagators.compiler.compiler.basis :as basis]
             [propagators.compiler.model.operator-value :as operator-value]
             [propagators.compiler.operators.network-observation :as observation]
@@ -47,7 +48,7 @@
   [network collection slot-key seen]
   (cond
     (obj/accessor-source-slot-present? collection slot-key)
-    (obj/accessor-source-slot-value collection slot-key)
+    (tms/distributed-base-value (obj/accessor-source-slot-value collection slot-key))
 
     :else
     (if-let [parent-id (sole-parent-id network collection slot-key)]
@@ -90,7 +91,7 @@
     value/contradiction
 
     :else
-    (let [candidate (net/network-cell-strongest network cell-id)]
+    (let [candidate (tms/distributed-base-value (net/network-cell-strongest network cell-id))]
       (cond
         (= candidate basis/list-empty-marker)
         []

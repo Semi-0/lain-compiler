@@ -2,6 +2,7 @@
   "Policy-free observation of one immutable network snapshot."
   (:require [propagators.infra.cells.cell :as cell]
             [propagators.infra.cells.value :as value]
+            [propagators.infra.datastructures.tms.distributed :as tms]
             [propagators.compiler.compiler.basis :as basis]
             [propagators.compiler.model.operator-value :as operator-value]
             [propagators.infra.datastructures.compound-object.network-slot :as network-slot]
@@ -221,7 +222,7 @@
 (defn- observed-value
   [network id]
   (if (contains? (net/net-env network) id)
-    (net/network-cell-strongest network id)
+    (tms/distributed-base-value (net/network-cell-strongest network id))
     value/nothing))
 
 (defn- observation-messages

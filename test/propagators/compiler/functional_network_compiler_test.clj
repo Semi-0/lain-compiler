@@ -1,5 +1,6 @@
 (ns propagators.compiler.functional-network-compiler-test
   (:require [clojure.test :refer [deftest is]]
+            [propagators.compiler.let-assertions :refer [supported-value]]
             [propagators.compiler.lowering.returned-outputs :as experiment]
             [propagators.compiler.language.parser :as parser]
             [propagators.compiler.lowering.linked-application :as linked]
@@ -61,10 +62,10 @@
     (is (empty? (experiment/outputs (run compiled))))))
 
 (deftest lexical-capture-and-shadowing-use-shared-compiler
-  (is (= 12 (result (compiler/compile-source
-                    "(let [bias 2]
-                       (define add-bias (network (x) (+ x bias)))
-                       (let [bias 100] (add-bias 10)))")))))
+  (let [source "(let [bias 2]
+                  (define add-bias (network (x) (+ x bias)))
+                  (let [bias 100] (add-bias 10)))"]
+    (is (= 12 (supported-value (result (compiler/compile-source source)))))))
 
 (deftest higher-order-application-uses-runtime-list
   (is (= 42 (result (compiler/compile-source
@@ -80,8 +81,8 @@
     (is (= [2 3] (fixture/values (run compiled) (:cell compiled))))))
 
 (deftest conditionals-use-shared-parser-and-primitive
-  (is (= 42 (result (compiler/compile-source
-                    "(let [x 40] (if (> x 0) (+ x 2) 0))")))))
+  (let [source "(let [x 40] (if (> x 0) (+ x 2) 0))"]
+    (is (= 42 (supported-value (result (compiler/compile-source source)))))))
 
 (deftest availability-guard-declares-topology-after-late-input
   (let [compiled (compiler/compile-source
