@@ -52,7 +52,8 @@
 
 (defn- new-scope [state parent]
   (let [id (count (:scopes state))]
-    [(update state :scopes conj {:parent parent :names ((get-in state [:storage :empty]))}) id]))
+    [(update state :scopes conj {:parent parent :network (get-in state [:scopes parent :network])
+                                :names ((get-in state [:storage :empty]))}) id]))
 
 (defn- children [state {:keys [form scope owner]}]
   (enqueue state (map #(item % scope owner) form)))
@@ -65,9 +66,17 @@
 
 (defn- closure [state {:keys [form scope owner]}]
   (let [[_ parameters & body] form
-        [state inner] (new-scope state scope)]
+        [state inner] (new-scope state scope)
+        named? (and (:global (table-read state :declarations owner))
+                    (identical? form (:form (table-read state :initializers owner)))
+                    (every? symbol? parameters)
+                    (not-any? #{'&} parameters))
+        parameter-ids (when named?
+                        (mapv #(first (source-range (:lines state) %)) parameters))]
     (-> (reduce #(register-declaration %1 inner %2 "parameter" nil)
                 state (filter #(not= '& %) parameters))
+        (assoc-in [:scopes inner :network] (if named? owner ::anonymous))
+        (cond-> named? (assoc-in [:named-networks owner] parameter-ids))
         (enqueue (map #(item % inner owner) body)))))
 
 (defn- locals [state {:keys [form scope owner]}]
@@ -186,7 +195,7 @@
         forms (reader/parse-string-all source {:quote true :location? #(or (symbol? %) (coll? %))})
         initial {:lines (offsets source) :storage storage :scopes [{:names (fresh)}]
                  :declarations (fresh) :references (fresh) :initializers (fresh)
-                 :applications [] :todo (mapv #(item % 0 nil) (rseq forms))}]
+                 :applications [] :named-networks {} :todo (mapv #(item % 0 nil) (rseq forms))}]
     (if (seq forms) (trampoline walk initial) initial)))
 
 (defn binding-at
@@ -208,6 +217,31 @@
                              (assoc :declarations (or (resolve-name state scope symbol) []))))
                        (rows references))
      :fields (into [] (keep (partial field-access state)) applications)}))
+
+(defn call-flow-facts
+  "Source facts for propagating callable candidates through named, fixed-arity networks.
+   A symbol denotes one lexical declaration, an external name, or an unknown value."
+  [{:keys [applications lines named-networks scopes] :as index}]
+  (letfn [(symbol-ref [scope form]
+            (when (symbol? form)
+              (let [ids (resolve-name index scope form)]
+                (case (count ids)
+                  0 [:external form]
+                  1 [:binding (first ids)]
+                  nil))))]
+    {:networks (update-vals named-networks vec)
+     :names (into {} (map (fn [id] [id (:word (table-read index :declarations id))]))
+                  (keys named-networks))
+     :calls (into []
+                  (keep (fn [{:keys [form scope]}]
+                          (let [[head & args] form
+                                parent (get-in scopes [scope :network])]
+                            (when-let [operator (and (not= ::anonymous parent)
+                                                     (symbol-ref scope head))]
+                              {:site (first (source-range lines head))
+                               :network parent :operator operator
+                               :args (mapv (partial symbol-ref scope) args)}))))
+                  applications)}))
 
 (defn analyze-source
   "Index a complete source buffer. Ranges are zero-based, end-exclusive UTF-16 offsets.
